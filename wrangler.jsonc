@@ -12,16 +12,11 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": [
-      "/",
-      "/saas",
-      "/quiz",
-      "/reforma-tributaria-airbnb-2027",
-      "/pf-ou-holding-aluguel-2027",
-      "/regra-90-dias-locacao-temporada",
-      "/carne-leao-airbnb-taxa-limpeza",
-      "/llms.txt",
-      "/sitemap.xml",
-      "/api/*"
+      "/*",
+      "!/assets/*",
+      "!/og/*",
+      "!/saas.css",
+      "!/express-manifest.json"
     ]
   },
   "d1_databases": [
@@ -52,6 +47,14 @@
       "namespace_id": "1002",
       "simple": {
         "limit": 30,
+        "period": 60
+      }
+    },
+    {
+      "name": "CSP_REPORT_RATE_LIMITER",
+      "namespace_id": "1003",
+      "simple": {
+        "limit": 60,
         "period": 60
       }
     }

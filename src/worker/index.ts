@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { createAuth } from "./auth";
 import type { Env } from "./env";
+import { createCspMiddleware } from "./middleware/csp";
 import {
   type AppBindings,
   type AuthMiddlewareDeps,
@@ -44,6 +45,7 @@ import { renderLpFunilA } from "./pages/lp-funil-a";
 import { createLpFunilBRoutes } from "./pages/lp-funil-b";
 import { createSitemapRoutes } from "./pages/sitemap";
 import { createContentRoutes } from "./routes/content";
+import { createCspReportRoutes } from "./routes/csp-report";
 import { createMediaRoutes } from "./routes/media";
 import { createPortfolioRoutes } from "./routes/portfolio";
 import { createQuizRoutes, type QuizRouteDeps } from "./routes/quiz";
@@ -71,9 +73,15 @@ export function createApp(options: CreateAppOptions = {}) {
     options.authMiddlewareDeps
   );
 
+  // CSP Report-Only (ou Enforce com CSP_ENFORCE=true) em todas as respostas HTML
+  app.use("*", createCspMiddleware());
+
   app.get("/api/health", (c) => {
     return c.json({ ok: true });
   });
+
+  // Coleta de violações CSP sem PII (application/csp-report e application/reports+json)
+  app.route("/", createCspReportRoutes());
 
   // Better Auth (Magic Link + Google OAuth)
   app.on(["GET", "POST"], "/api/auth/*", (c) => {
@@ -132,11 +140,13 @@ export function createApp(options: CreateAppOptions = {}) {
 
   // LP Funil A SSR (IB-021): HTML completo sem JS para SEO/GEO e anúncios.
   app.get("/", (c) => {
-    c.header("Cache-Control", "public, max-age=300");
+    // HTML com nonce CSP por requisição: não pode ser reaproveitado por caches compartilhados.
+    c.header("Cache-Control", "private, no-cache");
     return c.html(
       renderLpFunilA({
         origin: new URL(c.req.url).origin,
         metaPixelId: c.env.META_PIXEL_ID,
+        nonce: c.get("cspNonce"),
       })
     );
   });

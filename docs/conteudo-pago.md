@@ -21,7 +21,7 @@ Mantenha o bucket `imovelblindado-media` privado e restrinja a escrita à equipe
 
 ### CSP e avaliação dinâmica
 
-O `run` do MDX cria a função com o construtor de `AsyncFunction`, que equivale a `eval`. O projeto não define cabeçalho `Content-Security-Policy` hoje (nem em `public/`, nem no Worker), então a leitura funciona sem ajuste. Se uma CSP for adicionada, a rota da SPA que abre o guia (`/app/guia/*`) precisa de `script-src 'self' 'unsafe-eval'`; sem isso o texto não carrega e o leitor vê o estado de erro. Prefira limitar `'unsafe-eval'` às rotas `/app/*` e manter as LPs SSR (`/`, `/saas`, artigos) sem essa diretiva.
+O `run` do MDX cria a função com o construtor de `AsyncFunction`, que equivale a `eval`. O middleware [src/worker/middleware/csp.ts](../src/worker/middleware/csp.ts) aplica `Content-Security-Policy-Report-Only` (ou `Content-Security-Policy` quando `CSP_ENFORCE=true`) em todas as respostas HTML e libera `'unsafe-eval'` **exclusivamente** nas rotas `/app` e `/app/*`, mantendo as LPs SSR (`/`, `/saas`, artigos GEO) e o checkout sem `'unsafe-eval'`. Consulte [docs/csp.md](./csp.md) para detalhes de observação e promoção.
 
 Mitigações já presentes no cliente (`src/web/content/loadGuide.ts`): a requisição é de mesma origem com cookie de sessão (`credentials: "same-origin"`), recusa redirecionamentos (`redirect: "error"`), ignora cache (`cache: "no-store"`) e só avalia respostas `200` com `Content-Type: text/javascript`. O endpoint responde `private, no-store`, aceita apenas slugs do catálogo `src/shared/guides.json` e lê chaves fixas no R2. O código compilado não tem `import`; os componentes vêm apenas de `guideComponents`.
 

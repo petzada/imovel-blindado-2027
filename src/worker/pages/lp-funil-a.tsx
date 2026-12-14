@@ -71,7 +71,15 @@ fbq('init','${pixel}');fbq('track','PageView');` : ""}
 }
 
 // Publicar /og/funil-a.png junto aos assets estáticos da SPA.
-export function renderLpFunilA({ origin, metaPixelId }: { origin: string; metaPixelId?: string }) {
+export function renderLpFunilA({
+  origin,
+  metaPixelId,
+  nonce,
+}: {
+  origin: string;
+  metaPixelId?: string;
+  nonce?: string;
+}) {
   const url = new URL("/", origin).href
   const schemas = [
     { "@context": "https://schema.org", "@type": "Course", name: title, description, url,
@@ -146,7 +154,7 @@ export function renderLpFunilA({ origin, metaPixelId }: { origin: string; metaPi
         </section>
       </main>
       <footer>Simulação educacional. As estimativas não garantem economia nem substituem a apuração oficial por contador registrado no CRC ou parecer de advogado registrado na OAB.</footer>
-      <script>{raw(tracking(metaPixelId?.trim()))}</script>
+      <script nonce={nonce || undefined}>{raw(tracking(metaPixelId?.trim()))}</script>
     </body>
   </html>
   return "<!doctype html>" + page.toString()

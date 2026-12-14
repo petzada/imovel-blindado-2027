@@ -3,6 +3,7 @@ import { Hono } from "hono"
 import { raw } from "hono/html"
 import { setCookie } from "hono/cookie"
 import type { Env } from "../env"
+import type { AppBindings } from "../middleware/require-auth"
 import { simulateExpress } from "../../web/lib/fiscal-adapters"
 
 const title = "ImóvelBlindado Pro | Simulador fiscal para locadores de 2027 a 2033"
@@ -50,13 +51,14 @@ function tags(env: Partial<Env> = {}) {
   }
 }
 
-export function createLpFunilBRoutes(): Hono<{ Bindings: Env }> {
-  const routes = new Hono<{ Bindings: Env }>()
+export function createLpFunilBRoutes(): Hono<AppBindings> {
+  const routes = new Hono<AppBindings>()
   routes.get("/saas", async c => {
     // O checkout é uma SPA estática. A mesma rota SSR expõe apenas os IDs públicos.
     if (c.req.query("config") === "tracking") return c.json(tags(c.env))
     const url = new URL("/saas", c.req.url).href
     const { pixel, tag, lead } = tags(c.env)
+    const nonce = c.get("cspNonce") || undefined
     const click = c.req.query("gclid")
     if (click) setCookie(c, "ib_gclid", click.slice(0, 200), {
       path: "/", maxAge: 7776000, sameSite: "Lax", secure: url.startsWith("https:"),
@@ -69,10 +71,31 @@ export function createLpFunilBRoutes(): Hono<{ Bindings: Env }> {
         "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text },
       })) },
     ]
-    const manifest = await c.env.ASSETS.fetch(new URL("/express-manifest.json", c.req.url))
-    const entries = await manifest.json<Record<string, { file: string }>>().catch(() => null)
-    const script = entries?.["src/web/entries/express.tsx"]?.file
-    if (!script) return c.text("Calculadora indisponível", 503)
+    let script: string | undefined
+    let manifestError: Record<string, unknown> | null = null
+    try {
+      const manifest = await c.env.ASSETS.fetch(new URL("/express-manifest.json", c.req.url))
+      if (manifest.ok) {
+        const entries = await manifest.json<Record<string, { file: string }>>().catch(() => null)
+        script = entries?.["src/web/entries/express.tsx"]?.file
+        if (!script) {
+          manifestError = { reason: "entry_missing" }
+        }
+      } else {
+        manifestError = { reason: "http_error", status: manifest.status }
+      }
+    } catch (error) {
+      manifestError = {
+        reason: "fetch_failed",
+        error: error instanceof Error ? error.message : String(error),
+      }
+    }
+    if (!script) {
+      console.error(
+        "[lp-funil-b] express-manifest.json indisponível; renderizando LP sem calculadora",
+        manifestError
+      )
+    }
     const page = <html lang="pt-BR"><head>
       <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>{title}</title><meta name="description" content={description} /><link rel="canonical" href={url} />
@@ -82,8 +105,8 @@ export function createLpFunilBRoutes(): Hono<{ Bindings: Env }> {
       <meta property="og:type" content="website" /><meta property="og:url" content={url} />
       <link rel="stylesheet" href="/saas.css" />
       {schemas.map(schema => <script type="application/ld+json">{raw(JSON.stringify(schema).replaceAll("<", "\\u003c"))}</script>)}
-      {tag && <script async src={"https://www.googletagmanager.com/gtag/js?id=" + tag} />}
-      <script>{raw(tracking(pixel, tag))}</script>
+      {tag && <script async nonce={nonce} src={"https://www.googletagmanager.com/gtag/js?id=" + tag} />}
+      <script nonce={nonce}>{raw(tracking(pixel, tag))}</script>
     </head><body>
       <header><strong><svg aria-hidden="true" viewBox="0 0 32 36" width="28" height="32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">
         <path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" /><path d="m8 16 8-7 8 7M11 14v8h10v-8M16 22v-5" />
@@ -95,8 +118,13 @@ export function createLpFunilBRoutes(): Hono<{ Bindings: Env }> {
             <p>Compare 2027 e 2033 no seu CPF. No Pro, acompanhe o limite corrigido pelo IPCA, importe reservas e leve a comparação entre PF e holding ao contador em PDF.</p>
           </div>
           <div class="panel" id="calculadora"><h2>Calculadora Express</h2>
-            <div id="express-calculator" data-tag={tag} data-lead={lead}><p>Simulação gratuita em cerca de 60 segundos.</p>
-              <noscript>Ative o JavaScript para calcular sua estimativa.</noscript></div>
+            {script ? (
+              <div id="express-calculator" data-tag={tag} data-lead={lead}><p>Simulação gratuita em cerca de 60 segundos.</p>
+                <noscript>Ative o JavaScript para calcular sua estimativa.</noscript></div>
+            ) : (
+              <div><p>Compare sua carga fiscal completa em 2027 e 2033 diretamente no ImóvelBlindado Pro.</p>
+                <a class="cta" href="#planos">Ver planos Pro</a></div>
+            )}
           </div>
         </section>
         <section><small>EXEMPLO DO SIMULADOR</small><h2>Quatro imóveis de temporada no mesmo CPF</h2>
@@ -105,7 +133,7 @@ export function createLpFunilBRoutes(): Hono<{ Bindings: Env }> {
             <thead><tr><th scope="col">Ano</th><th scope="col">Por mês</th><th scope="col">Por ano</th></tr></thead>
             <tbody>{[example.year2027, example.year2033].map(({ year, pf }) =>
               <tr><th scope="row">{year}</th><td>{money.format(pf.totalCostMonthly)}</td><td>{money.format(pf.totalCostAnnual)}</td></tr>)}</tbody>
-          </table></div><a href="#calculadora">Simular minha carteira</a>
+          </table></div><a href={script ? "#calculadora" : "#planos"}>{script ? "Simular minha carteira" : "Ver planos Pro"}</a>
         </section>
         <section id="planos"><h2>Escolha seu plano Pro</h2>
           <div class="plans">
@@ -119,8 +147,10 @@ export function createLpFunilBRoutes(): Hono<{ Bindings: Env }> {
         <section><h2>Perguntas frequentes</h2>{faq.map(([q, a]) => <details><summary>{q}</summary><p>{a}</p></details>)}</section>
       </main>
       <footer>Simulação educacional. As estimativas não substituem a apuração por contador ou a revisão de um advogado.</footer>
-      <script type="module" src={"/" + script} />
+      {script && <script type="module" nonce={nonce} src={"/" + script} />}
     </body></html>
+    // HTML com nonce CSP por requisição: não pode ser reaproveitado por caches compartilhados.
+    c.header("Cache-Control", "private, no-cache")
     return c.html("<!doctype html>" + page.toString())
   })
   return routes

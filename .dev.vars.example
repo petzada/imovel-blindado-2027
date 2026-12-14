@@ -1,5 +1,8 @@
 ENVIRONMENT=dev
 
+# CSP (deixe vazio/false para Report-Only; defina "true" para modo bloqueante Content-Security-Policy)
+CSP_ENFORCE=false
+
 # Better Auth
 BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:8787
@@ -10,11 +13,10 @@ GOOGLE_CLIENT_SECRET=
 MILLIONSEND_API_KEY=
 MILLIONSEND_FROM=ImovelBlindado <noreply@imovelblindado.com.br>
 
-# Cloudflare Turnstile
+# Cloudflare Turnstile (Worker valida via TURNSTILE_SECRET_KEY; o frontend lê VITE_TURNSTILE_SITE_KEY no build)
 TURNSTILE_SECRET_KEY=
-TURNSTILE_SITE_KEY=
 
-# Pagamentos R1 (AbacatePay API v2)
+# Pagamentos R1 (AbacatePay API v2 — frontend lê VITE_ABACATEPAY_PUBLIC_KEY no build)
 ABACATEPAY_API_KEY=
 ABACATE_WEBHOOK_SECRET=
 ABACATE_WEBHOOK_PUBLIC_KEY=
@@ -24,15 +26,33 @@ ENCRYPTION_KEY=
 META_PIXEL_ID=
 META_CAPI_TOKEN=
 
-# Admin (Reembolsos / Operação)
+# Operação administrativa (Bearer tokens distintos por rota no código)
+# POST /api/admin/refunds (estorno 7 dias)
 ADMIN_API_SECRET=
+# POST /api/admin/announce/videos (IB-030 — comunicado 1x de aulas HLS)
+ADMIN_API_TOKEN=
 
 # Pagamentos R2 (Woovi Pix Automático)
 WOOVI_APP_ID=
-# Apenas dev local (opcional): SPKI PEM para validar webhooks Woovi assinados no smoke test
+# Apenas dev/test local (opcional): SPKI PEM para validar webhooks Woovi assinados. Ignorada em produção.
 WOOVI_WEBHOOK_PUBLIC_KEY=
 
-# Tracking R2 (Google Ads Enhanced Conversions)
+# Tracking R2 (Google Ads Tag + Enhanced Conversions / Offline Click Conversions API v18)
+GOOGLE_ADS_TAG_ID=
+GOOGLE_ADS_CONVERSION_LABEL_LEAD=
+GOOGLE_ADS_CONVERSION_LABEL_PRO=
+GOOGLE_ADS_CONVERSION_LABEL_FRONT=
 GOOGLE_ADS_CUSTOMER_ID=
+GOOGLE_ADS_LOGIN_CUSTOMER_ID=
 GOOGLE_ADS_CONVERSION_ACTION=
+GOOGLE_ADS_CONVERSION_ACTION_LEAD_EXPRESS=
+GOOGLE_ADS_CONVERSION_ACTION_PURCHASE_PRO=
+GOOGLE_ADS_CONVERSION_ACTION_PURCHASE_FRONT=
 GOOGLE_ADS_DEVELOPER_TOKEN=
+GOOGLE_ADS_OAUTH_CLIENT_ID=
+GOOGLE_ADS_OAUTH_CLIENT_SECRET=
+GOOGLE_ADS_OAUTH_REFRESH_TOKEN=
+
+# Variáveis de BUILD do frontend Vite (não são secrets do Worker — exporte antes de `npm run build` ou coloque em `.env.production.local`):
+# VITE_TURNSTILE_SITE_KEY=
+# VITE_ABACATEPAY_PUBLIC_KEY=

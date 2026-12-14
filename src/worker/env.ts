@@ -8,8 +8,11 @@ export interface Env {
   ASSETS: Fetcher;
   CHECKOUT_RATE_LIMITER?: RateLimitBinding;
   QUIZ_RATE_LIMITER?: RateLimitBinding;
+  CSP_REPORT_RATE_LIMITER?: RateLimitBinding;
 
   ENVIRONMENT?: string;
+  /** Quando "true", troca Content-Security-Policy-Report-Only por Content-Security-Policy (bloqueante). */
+  CSP_ENFORCE?: string;
   BETTER_AUTH_SECRET?: string;
   BETTER_AUTH_URL?: string;
   GOOGLE_CLIENT_ID?: string;

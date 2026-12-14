@@ -38,6 +38,7 @@ export interface AuthVariables {
   session: AuthSession;
   entitlement: UserEntitlement;
   now: () => number;
+  cspNonce?: string;
 }
 
 export interface AppBindings {

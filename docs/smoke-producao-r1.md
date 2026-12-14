@@ -50,9 +50,8 @@ npx wrangler secret put MILLIONSEND_API_KEY
 npx wrangler secret put MILLIONSEND_FROM
 # Ex.: ImovelBlindado <noreply@imovelblindado.com.br>
 
-# Cloudflare Turnstile (produção)
+# Cloudflare Turnstile (produção — o frontend usa VITE_TURNSTILE_SITE_KEY no build)
 npx wrangler secret put TURNSTILE_SECRET_KEY
-npx wrangler secret put TURNSTILE_SITE_KEY
 
 # AbacatePay API v2 (produção)
 npx wrangler secret put ABACATEPAY_API_KEY
@@ -66,8 +65,9 @@ npx wrangler secret put ENCRYPTION_KEY
 npx wrangler secret put META_PIXEL_ID
 npx wrangler secret put META_CAPI_TOKEN
 
-# Operação administrativa (Estorno 7 dias — POST /api/admin/refunds)
+# Operação administrativa (Estorno 7 dias — POST /api/admin/refunds; para IB-030 use ADMIN_API_TOKEN)
 npx wrangler secret put ADMIN_API_SECRET
+npx wrangler secret put ADMIN_API_TOKEN
 ```
 
 > **Segredos reservados para Release 2** (não bloqueiam R1): `WOOVI_APP_ID`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_CONVERSION_ACTION`, `GOOGLE_ADS_DEVELOPER_TOKEN`.

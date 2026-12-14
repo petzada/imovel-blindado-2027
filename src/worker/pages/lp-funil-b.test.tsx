@@ -1,5 +1,5 @@
 /** @jsxRuntime automatic @jsxImportSource hono/jsx */
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { createLpFunilBRoutes } from "./lp-funil-b"
 import type { Env } from "../env"
 
@@ -43,4 +43,27 @@ it("descarta identificadores de anúncios inválidos", async () => {
   const html = await (await app.request(url, {}, env)).text()
   expect(html).not.toMatch(/fbevents|googletagmanager|alert\(1\)/)
   expect(await (await app.request("https://example.org/saas?config=tracking", {}, env)).json()).toMatchObject({ pixel: "", tag: "" })
+})
+
+it("renderiza a LP sem calculadora (200 com CTA para planos) e loga erro quando express-manifest.json falta", async () => {
+  const errSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+  try {
+    const missingAssets = {
+      fetch: async () => new Response("Not Found", { status: 404 }),
+    } as unknown as Fetcher
+    const res = await app.request(url, {}, { ASSETS: missingAssets } as Env)
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain("Escolha seu plano Pro")
+    expect(html).toContain('href="#planos"')
+    expect(html).toContain("/saas/checkout?plan=annual")
+    expect(html).not.toContain('id="express-calculator"')
+    expect(html).not.toContain('<script type="module"')
+    expect(errSpy).toHaveBeenCalledWith(
+      "[lp-funil-b] express-manifest.json indisponível; renderizando LP sem calculadora",
+      { reason: "http_error", status: 404 }
+    )
+  } finally {
+    errSpy.mockRestore()
+  }
 })
