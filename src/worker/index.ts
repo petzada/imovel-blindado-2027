@@ -7,14 +7,28 @@ import {
   createAuthMiddlewares,
 } from "./middleware/require-auth";
 import {
+  type CheckoutRouteDeps,
+  createCheckoutRoutes,
+} from "./routes/checkout";
+import {
   createPublicIpcaRoutes,
   type IpcaRepository,
   runIpcaCronJob,
 } from "./routes/cron-ipca";
+import { createMeRoutes } from "./routes/me";
+import { createPortfolioRoutes } from "./routes/portfolio";
+import { createRefundRoutes, type RefundRouteDeps } from "./routes/refunds";
+import {
+  createWebhookRoutes,
+  type WebhookRouteDeps,
+} from "./routes/webhooks";
 
 export interface CreateAppOptions {
   authMiddlewareDeps?: AuthMiddlewareDeps;
   getIpcaRepo?: (env: Env) => IpcaRepository;
+  checkoutDeps?: CheckoutRouteDeps;
+  webhookDeps?: WebhookRouteDeps;
+  refundDeps?: RefundRouteDeps;
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -36,15 +50,20 @@ export function createApp(options: CreateAppOptions = {}) {
   // Rota pública IPCA mais recente (cache 12h)
   app.route("/", createPublicIpcaRoutes(options.getIpcaRepo));
 
-  // Rotas de prova dos middlewares (IB-003; substituídas no IB-014). Só
-  // retornam o tier do próprio usuário — nenhum dado pessoal.
-  app.get("/api/portfolio/ping", requireAuth, (c) => {
-    return c.json({ ok: true, tier: c.var.entitlement.tier });
-  });
+  // Identidade e entitlement efetivo (IB-014)
+  app.route("/", createMeRoutes(requireAuth));
 
-  app.get("/api/pro/ping", requireAuth, requireTier("PRO"), (c) => {
-    return c.json({ ok: true, tier: c.var.entitlement.tier });
-  });
+  // CRUD de imóveis do portfólio (IB-014 — exige tier >= LITE; limite 4 no LITE)
+  app.route("/", createPortfolioRoutes(requireAuth, requireTier));
+
+  // Checkout Front/Bump + Status Pix + OTO 1-Click (IB-010)
+  app.route("/", createCheckoutRoutes(requireAuth, options.checkoutDeps));
+
+  // Webhooks AbacatePay v2 HMAC + idempotência (IB-011)
+  app.route("/", createWebhookRoutes(options.webhookDeps));
+
+  // Estorno administrativo 7 dias (IB-012)
+  app.route("/", createRefundRoutes(options.refundDeps));
 
   // Rotas /api/* desconhecidas não podem cair no fallback SPA (index.html com 200).
   app.all("/api/*", (c) => {

@@ -154,6 +154,7 @@ export const entitlements = sqliteTable("entitlements", {
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
   tier: text("tier").notNull().default("FREE"), // 'FREE' | 'LITE' | 'PRO'
+  liteLifetime: integer("lite_lifetime").notNull().default(0),
   hasBumpKit: integer("has_bump_kit").notNull().default(0),
   proExpiresAt: integer("pro_expires_at"), // UTC epoch ms (desacoplado de auto_renew)
   updatedAt: integer("updated_at").notNull(),
@@ -249,6 +250,7 @@ export const properties = sqliteTable(
     pre2025ContractEnd: text("pre_2025_contract_end"), // YYYY-MM-DD
     pre2025Registered: integer("pre_2025_registered").notNull().default(0),
     createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull().default(0),
   },
   (table) => [index("properties_user_id_idx").on(table.userId)]
 );

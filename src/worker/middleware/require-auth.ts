@@ -1,10 +1,22 @@
-import { eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { createAuth } from "../auth";
-import { createDb, entitlements } from "../db";
 import type { Env } from "../env";
+import {
+  type EntitlementTier,
+  getEntitlementForUser,
+  hasRequiredTier,
+  isProActive,
+  resolveEffectiveTier,
+  type UserEntitlement,
+} from "../lib/entitlements";
 
-export type EntitlementTier = "FREE" | "LITE" | "PRO";
+export {
+  type EntitlementTier,
+  hasRequiredTier,
+  isProActive,
+  resolveEffectiveTier,
+  type UserEntitlement,
+};
 
 export interface AuthUser {
   id: string;
@@ -21,45 +33,16 @@ export interface AuthSession {
   token?: string;
 }
 
-export interface UserEntitlement {
-  userId: string;
-  tier: EntitlementTier;
-  hasBumpKit: boolean;
-  proExpiresAt: number | null;
-  updatedAt: number;
-}
-
 export interface AuthVariables {
   user: AuthUser;
   session: AuthSession;
   entitlement: UserEntitlement;
+  now: () => number;
 }
 
 export interface AppBindings {
   Bindings: Env;
   Variables: AuthVariables;
-}
-
-export function isProActive(
-  entitlement: Pick<UserEntitlement, "tier" | "proExpiresAt">,
-  nowMs: number = Date.now()
-): boolean {
-  return (
-    entitlement.tier === "PRO" &&
-    entitlement.proExpiresAt !== null &&
-    entitlement.proExpiresAt > nowMs
-  );
-}
-
-export function hasRequiredTier(
-  entitlement: Pick<UserEntitlement, "tier" | "proExpiresAt">,
-  requiredTier: "LITE" | "PRO",
-  nowMs: number = Date.now()
-): boolean {
-  if (requiredTier === "PRO") {
-    return isProActive(entitlement, nowMs);
-  }
-  return entitlement.tier === "LITE" || isProActive(entitlement, nowMs);
 }
 
 export interface AuthMiddlewareDeps {
@@ -104,36 +87,7 @@ async function defaultGetEntitlement(
   env: Env,
   userId: string
 ): Promise<UserEntitlement> {
-  const db = createDb(env.DB);
-  const rows = await db
-    .select()
-    .from(entitlements)
-    .where(eq(entitlements.userId, userId))
-    .limit(1);
-
-  const row = rows[0];
-  if (!row) {
-    return {
-      userId,
-      tier: "FREE",
-      hasBumpKit: false,
-      proExpiresAt: null,
-      updatedAt: 0,
-    };
-  }
-
-  const tier =
-    row.tier === "PRO" || row.tier === "LITE" || row.tier === "FREE"
-      ? row.tier
-      : "FREE";
-
-  return {
-    userId: row.userId,
-    tier,
-    hasBumpKit: row.hasBumpKit === 1,
-    proExpiresAt: row.proExpiresAt ?? null,
-    updatedAt: row.updatedAt,
-  };
+  return getEntitlementForUser(env.DB, userId);
 }
 
 export function createAuthMiddlewares(deps: AuthMiddlewareDeps = {}) {
@@ -151,6 +105,7 @@ export function createAuthMiddlewares(deps: AuthMiddlewareDeps = {}) {
     c.set("user", authResult.user);
     c.set("session", authResult.session);
     c.set("entitlement", entitlement);
+    c.set("now", now);
 
     await next();
   };
@@ -172,6 +127,7 @@ export function createAuthMiddlewares(deps: AuthMiddlewareDeps = {}) {
         c.set("user", user);
         c.set("session", authResult.session);
         c.set("entitlement", entitlement);
+        c.set("now", now);
       }
 
       if (!hasRequiredTier(entitlement, requiredTier, now())) {

@@ -9,13 +9,19 @@ import { sendEmail } from "./lib/millionsend";
 import { createD1IpcaRepository } from "./routes/cron-ipca";
 import { createNodeD1 } from "./test-utils/node-d1";
 
-const MIGRATION = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "db/migrations/0001_initial.sql"
-);
+const MIGRATIONS = [
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0001_initial.sql"
+  ),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0002_entitlements_lite_lifetime.sql"
+  ),
+];
 
 function setup(overrides: Partial<Env> = {}) {
-  const { d1, sqlite } = createNodeD1([MIGRATION]);
+  const { d1, sqlite } = createNodeD1(MIGRATIONS);
   const env: Env = {
     DB: d1,
     MEDIA_BUCKET: {} as R2Bucket,
@@ -95,38 +101,64 @@ describe("IB-002/IB-003 — integração D1 (migration real) + Better Auth", () 
     expect(result?.user.id).toBe("user-1");
   });
 
-  it("middlewares reais: 401 sem cookie, 200 com sessão LITE, 403 PRO_REQUIRED e 200 com PRO ativo", async () => {
+  it("middlewares reais: 401 sem cookie, 403 LITE_REQUIRED para FREE, 200 com LITE e PRO ativo em /api/me e /api/portfolio/properties", async () => {
     const { env, sqlite } = setup();
     const app = createApp();
     const { setCookie } = await createSessionForUser(env, "user-1");
     const headers = { cookie: cookiePair(setCookie) };
 
-    const anon = await app.request("/api/portfolio/ping", {}, env);
+    const anon = await app.request("/api/me", {}, env);
     expect(anon.status).toBe(401);
     expect(await anon.json()).toEqual({ code: "UNAUTHENTICATED" });
+
+    const freePortfolio = await app.request(
+      "/api/portfolio/properties",
+      { headers },
+      env
+    );
+    expect(freePortfolio.status).toBe(403);
+    expect(await freePortfolio.json()).toEqual({ code: "LITE_REQUIRED" });
 
     const now = Date.now();
     sqlite
       .prepare(
-        "INSERT INTO entitlements (user_id, tier, has_bump_kit, pro_expires_at, updated_at) VALUES (?, 'LITE', 1, NULL, ?)"
+        "INSERT INTO entitlements (user_id, tier, lite_lifetime, has_bump_kit, pro_expires_at, updated_at) VALUES (?, 'LITE', 1, 1, NULL, ?)"
       )
       .run("user-1", now);
 
-    const lite = await app.request("/api/portfolio/ping", { headers }, env);
-    expect(lite.status).toBe(200);
-    expect(await lite.json()).toEqual({ ok: true, tier: "LITE" });
+    const meLite = await app.request("/api/me", { headers }, env);
+    expect(meLite.status).toBe(200);
+    expect(await meLite.json()).toEqual({
+      user: { id: "user-1", email: "ana@exemplo.com.br", name: "Ana Host" },
+      entitlement: {
+        tier: "LITE",
+        isProActive: false,
+        proExpiresAt: null,
+        hasBumpKit: true,
+      },
+    });
 
-    const liteOnPro = await app.request("/api/pro/ping", { headers }, env);
-    expect(liteOnPro.status).toBe(403);
-    expect(await liteOnPro.json()).toEqual({ code: "PRO_REQUIRED" });
+    const litePortfolio = await app.request(
+      "/api/portfolio/properties",
+      { headers },
+      env
+    );
+    expect(litePortfolio.status).toBe(200);
+    expect(await litePortfolio.json()).toEqual({ properties: [], limit: 4 });
 
     sqlite
       .prepare(
         "UPDATE entitlements SET tier = 'PRO', pro_expires_at = ? WHERE user_id = ?"
       )
       .run(now + 86_400_000, "user-1");
-    const pro = await app.request("/api/pro/ping", { headers }, env);
-    expect(pro.status).toBe(200);
+
+    const proPortfolio = await app.request(
+      "/api/portfolio/properties",
+      { headers },
+      env
+    );
+    expect(proPortfolio.status).toBe(200);
+    expect(await proPortfolio.json()).toEqual({ properties: [], limit: null });
   });
 
   it("magic link ponta a ponta: /api/auth/sign-in/magic-link (mock MillionSend) -> verify cria sessão", async () => {

@@ -1,11 +1,14 @@
+import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../env";
 import { createApp } from "../index";
 import { sendEmail } from "../lib/millionsend";
-import type {
-  AuthSession,
-  AuthUser,
-  UserEntitlement,
+import {
+  type AppBindings,
+  type AuthSession,
+  type AuthUser,
+  createAuthMiddlewares,
+  type UserEntitlement,
 } from "./require-auth";
 
 const NOW_MS = 1_800_000_000_000;
@@ -14,7 +17,9 @@ function createMockEnv(overrides: Partial<Env> = {}): Env {
   return {
     DB: {} as D1Database,
     MEDIA_BUCKET: {} as R2Bucket,
-    ASSETS: { fetch: async () => new Response("Not Found", { status: 404 }) } as unknown as Fetcher,
+    ASSETS: {
+      fetch: async () => new Response("Not Found", { status: 404 }),
+    } as unknown as Fetcher,
     ENVIRONMENT: "dev",
     ...overrides,
   };
@@ -41,8 +46,21 @@ function makeFakeSession(userId: string): {
   };
 }
 
-describe("IB-003 — Middlewares requireAuth / requireTier e MillionSend", () => {
-  it("retorna 401 UNAUTHENTICATED em /api/portfolio/ping sem sessão", async () => {
+function makeProGuardedApp(entitlement: UserEntitlement) {
+  const { requireAuth, requireTier } = createAuthMiddlewares({
+    getSession: async () => makeFakeSession(entitlement.userId),
+    getEntitlement: async () => entitlement,
+    now: () => NOW_MS,
+  });
+  const app = new Hono<AppBindings>();
+  app.get("/pro-only", requireAuth, requireTier("PRO"), (c) => {
+    return c.json({ ok: true });
+  });
+  return app;
+}
+
+describe("IB-003 / IB-014 — Middlewares requireAuth / requireTier, /api/me e MillionSend", () => {
+  it("retorna 401 UNAUTHENTICATED em /api/me sem sessão", async () => {
     const app = createApp({
       authMiddlewareDeps: {
         getSession: async () => null,
@@ -53,41 +71,52 @@ describe("IB-003 — Middlewares requireAuth / requireTier e MillionSend", () =>
       },
     });
 
-    const res = await app.request("/api/portfolio/ping", {}, createMockEnv());
+    const res = await app.request("/api/me", {}, createMockEnv());
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ code: "UNAUTHENTICATED" });
   });
 
-  it("permite acesso em /api/portfolio/ping com sessão válida e injeta user/entitlement", async () => {
+  it("retorna tier efetivo LITE em /api/me quando PRO expirou mas liteLifetime = true", async () => {
     const app = createApp({
       authMiddlewareDeps: {
-        getSession: async () => makeFakeSession("usr_lite"),
+        getSession: async () => makeFakeSession("usr_lite_life"),
         getEntitlement: async (_env, userId): Promise<UserEntitlement> => ({
           userId,
-          tier: "LITE",
+          tier: "PRO",
+          liteLifetime: true,
           hasBumpKit: true,
-          proExpiresAt: null,
+          proExpiresAt: NOW_MS - 1_000,
           updatedAt: NOW_MS,
         }),
         now: () => NOW_MS,
       },
     });
 
-    const res = await app.request("/api/portfolio/ping", {}, createMockEnv());
+    const res = await app.request("/api/me", {}, createMockEnv());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      ok: true,
-      tier: "LITE",
+      user: {
+        id: "usr_lite_life",
+        email: "usr_lite_life@exemplo.com.br",
+        name: "Usuário Teste",
+      },
+      entitlement: {
+        tier: "LITE",
+        isProActive: false,
+        proExpiresAt: NOW_MS - 1_000,
+        hasBumpKit: true,
+      },
     });
   });
 
-  it("retorna 403 PRO_REQUIRED em /api/pro/ping para usuário LITE", async () => {
+  it("retorna 403 LITE_REQUIRED em /api/portfolio/properties para usuário FREE", async () => {
     const app = createApp({
       authMiddlewareDeps: {
-        getSession: async () => makeFakeSession("usr_lite"),
+        getSession: async () => makeFakeSession("usr_free"),
         getEntitlement: async (_env, userId): Promise<UserEntitlement> => ({
           userId,
-          tier: "LITE",
+          tier: "FREE",
+          liteLifetime: false,
           hasBumpKit: false,
           proExpiresAt: null,
           updatedAt: NOW_MS,
@@ -96,52 +125,54 @@ describe("IB-003 — Middlewares requireAuth / requireTier e MillionSend", () =>
       },
     });
 
-    const res = await app.request("/api/pro/ping", {}, createMockEnv());
+    const res = await app.request("/api/portfolio/properties", {}, createMockEnv());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ code: "LITE_REQUIRED" });
+  });
+
+  it("requireTier('PRO') retorna 403 PRO_REQUIRED para usuário LITE", async () => {
+    const app = makeProGuardedApp({
+      userId: "usr_lite",
+      tier: "LITE",
+      liteLifetime: true,
+      hasBumpKit: false,
+      proExpiresAt: null,
+      updatedAt: NOW_MS,
+    });
+
+    const res = await app.request("/pro-only", {}, createMockEnv());
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ code: "PRO_REQUIRED" });
   });
 
-  it("retorna 403 PRO_REQUIRED em /api/pro/ping para usuário PRO com assinatura expirada", async () => {
-    const app = createApp({
-      authMiddlewareDeps: {
-        getSession: async () => makeFakeSession("usr_pro_expired"),
-        getEntitlement: async (_env, userId): Promise<UserEntitlement> => ({
-          userId,
-          tier: "PRO",
-          hasBumpKit: true,
-          proExpiresAt: NOW_MS - 1_000,
-          updatedAt: NOW_MS - 86_400_000,
-        }),
-        now: () => NOW_MS,
-      },
-    });
-
-    const res = await app.request("/api/pro/ping", {}, createMockEnv());
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ code: "PRO_REQUIRED" });
-  });
-
-  it("permite acesso em /api/pro/ping para usuário PRO com pro_expires_at no futuro", async () => {
-    const app = createApp({
-      authMiddlewareDeps: {
-        getSession: async () => makeFakeSession("usr_pro_active"),
-        getEntitlement: async (_env, userId): Promise<UserEntitlement> => ({
-          userId,
-          tier: "PRO",
-          hasBumpKit: true,
-          proExpiresAt: NOW_MS + 86_400_000,
-          updatedAt: NOW_MS,
-        }),
-        now: () => NOW_MS,
-      },
-    });
-
-    const res = await app.request("/api/pro/ping", {}, createMockEnv());
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      ok: true,
+  it("requireTier('PRO') retorna 403 PRO_REQUIRED para usuário PRO expirado", async () => {
+    const app = makeProGuardedApp({
+      userId: "usr_pro_expired",
       tier: "PRO",
+      liteLifetime: true,
+      hasBumpKit: true,
+      proExpiresAt: NOW_MS - 1_000,
+      updatedAt: NOW_MS - 86_400_000,
     });
+
+    const res = await app.request("/pro-only", {}, createMockEnv());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ code: "PRO_REQUIRED" });
+  });
+
+  it("requireTier('PRO') permite acesso para usuário PRO com pro_expires_at no futuro", async () => {
+    const app = makeProGuardedApp({
+      userId: "usr_pro_active",
+      tier: "PRO",
+      liteLifetime: true,
+      hasBumpKit: true,
+      proExpiresAt: NOW_MS + 86_400_000,
+      updatedAt: NOW_MS,
+    });
+
+    const res = await app.request("/pro-only", {}, createMockEnv());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
   });
 
   it("MillionSend em modo dev/mock (sem API key) loga o link sem fazer chamada de rede", async () => {
