@@ -6,7 +6,7 @@ import { Input } from "../ui/input"
 
 export type Tokenize = () => Promise<string>
 
-export function CardForm({ amount, ready }: { amount: number; ready: (fn: Tokenize | null) => void }) {
+export function CardForm({ amount, ready, contactProvided }: { contactProvided?: boolean; amount: number; ready: (fn: Tokenize | null) => void }) {
   const me = useOutletContext<Me | null>()
   const host = useRef<HTMLDivElement>(null)
   const [error, setError] = useState(false)
@@ -27,8 +27,8 @@ export function CardForm({ amount, ready }: { amount: number; ready: (fn: Tokeni
 
   return <div className="grid gap-3 text-sm">
     {simulated ? <p>Simulação local de cartão. Nenhum dado real é necessário.</p> : <>
-      <label>Nome completo<Input name="name" autoComplete="name" required defaultValue={me?.user.name ?? ""} /></label>
-      <label>E-mail<Input name="email" type="email" autoComplete="email" required defaultValue={me?.user.email} /></label>
+      {!contactProvided && <><label>Nome completo<Input name="name" autoComplete="name" required defaultValue={me?.user.name ?? ""} /></label>
+      <label>E-mail<Input name="email" type="email" autoComplete="email" required defaultValue={me?.user.email} /></label></>}
       <label>CPF ou CNPJ (somente números)<Input required name="taxId" inputMode="numeric" pattern="[0-9]{11}|[0-9]{14}" /></label>
       <label>Celular com DDD (somente números)<Input required name="cellphone" autoComplete="tel-national" inputMode="tel" pattern="[0-9]{10,11}" /></label>
     </>}

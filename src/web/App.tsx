@@ -3,12 +3,18 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
 import { AppLayout, sections } from "@/components/AppLayout"
 import { Loading } from "@/components/RequestState"
 
+const QuizFlow = lazy(() => import("@/routes/QuizFlow"))
+const CheckoutFront = lazy(() => import("@/routes/CheckoutFront"))
+const OtoOffer = lazy(() => import("@/routes/OtoOffer"))
+const DownsellOffer = lazy(() => import("@/routes/DownsellOffer"))
+const CheckEmail = lazy(() => import("@/routes/CheckEmail"))
 const Login = lazy(() => import("@/routes/Login"))
 const Dashboard = lazy(() => import("@/routes/Dashboard"))
 const Portfolio = lazy(() => import("@/routes/Portfolio"))
 const GuideViewer = lazy(() => import("@/routes/GuideViewer"))
 const ComingSoon = lazy(() => import("@/components/ComingSoon"))
 const simulators = new Map([
+  ["csv", lazy(() => import("@/routes/CsvImporter"))],
   ["conta", lazy(() => import("@/routes/AccountBilling"))],
   ["holding", lazy(() => import("@/routes/HoldingCompare"))],
   ["90-91", lazy(() => import("@/routes/Stay91Simulator"))],
@@ -21,6 +27,11 @@ export function App() {
     <BrowserRouter>
       <Suspense fallback={<Loading />}>
         <Routes>
+          <Route path="/quiz" element={<QuizFlow />} />
+          <Route path="/checkout" element={<CheckoutFront />} />
+          <Route path="/oferta-pro" element={<OtoOffer />} />
+          <Route path="/oferta-especial" element={<DownsellOffer />} />
+          <Route path="/verifique-email" element={<CheckEmail />} />
           <Route path="/login" element={<Login />} />
           <Route path="/app" element={<AppLayout />}>
             <Route index element={<Dashboard />} />

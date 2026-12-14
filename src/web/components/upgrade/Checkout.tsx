@@ -5,7 +5,8 @@ import { Button } from "../ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs"
 import { CardForm, type Tokenize } from "./CardForm"
 import { PixPayment } from "./PixPayment"
-import { Verification, sitekey } from "./Verification"
+import { devToken } from "@/lib/turnstile"
+import { Verification } from "./Verification"
 
 type Props = {
   savedCard: Billing["savedCard"]
@@ -22,7 +23,7 @@ export function Checkout({ savedCard, kit, paid, busy, setBusy }: Props) {
   const [pix, setPix] = useState<Pix>()
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
-  const [verification, setVerification] = useState("")
+  const [verification, setVerification] = useState(devToken)
   const [attempt, setAttempt] = useState(0)
   const [tokenize, setTokenize] = useState<Tokenize | null>(null)
   const ready = useCallback((fn: Tokenize | null) => setTokenize(() => fn), [])
@@ -38,7 +39,7 @@ export function Checkout({ savedCard, kit, paid, busy, setBusy }: Props) {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (busy || (sitekey && !verification)) return
+    if (busy || !verification) return
     setBusy(true)
     setError("")
     let submitted = false
@@ -114,11 +115,11 @@ export function Checkout({ savedCard, kit, paid, busy, setBusy }: Props) {
       <p className="text-sm">Renovação automática a cada {selected.period}. Cancele quando quiser em Minha conta.</p>
       {installments > 1 && <p className="text-sm text-warning">As taxas de parcelamento serão somadas ao preço indicado.</p>}
     </div>}
-    {sitekey && <Verification key={attempt} onToken={setVerification} />}
+    <Verification key={attempt} onToken={setVerification} />
     <strong>{summary}</strong>
     {error && <p role="alert" className="text-danger">{error}</p>}
-    <Button type="submit" variant="pro" loading={busy} disabled={Boolean(sitekey && !verification) || (method === "NEW_CARD" && !tokenize)}>
-      <span aria-live="polite">{busy ? "Processando…" : sitekey && !verification ? "Aguardando verificação…"
+    <Button type="submit" variant="pro" loading={busy} disabled={!verification || (method === "NEW_CARD" && !tokenize)}>
+      <span aria-live="polite">{busy ? "Processando…" : !verification ? "Aguardando verificação…"
         : method === "PIX" ? "Gerar Pix" : method === "NEW_CARD" ? (tokenize ? "Ativar Pro com cartão novo" : "Aguardando formulário do cartão…")
         : (kit ? "Comprar Kit" : "Ativar Pro") + " com 1 clique" + (savedCard?.last4 ? " (cartão final " + savedCard.last4 + ")" : "")}</span>
     </Button>
