@@ -9,7 +9,10 @@
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev",
-    "build": "vite build && vite build -c vite.express.config.ts",
+    "content:build": "node scripts/build-content.mjs",
+    "content:upload:local": "npm run content:build && node scripts/upload-content.mjs --local",
+    "content:upload:remote": "node scripts/upload-content.mjs --remote",
+    "build": "npm run content:build && vite build && vite build -c vite.express.config.ts",
     "typecheck": "tsc --noEmit -p packages/tax-engine/tsconfig.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.worker.json",
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply imovelblindado-db --local",
@@ -46,6 +49,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261211.1",
+    "@mdx-js/mdx": "^3.1.1",
     "@mdx-js/rollup": "^3.1.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/mdx": "^2.0.14",

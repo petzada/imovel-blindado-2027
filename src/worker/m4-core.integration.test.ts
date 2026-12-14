@@ -48,6 +48,10 @@ const MIGRATIONS = [
     path.dirname(fileURLToPath(import.meta.url)),
     "db/migrations/0005_funnel_b_google_ec.sql",
   ),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0006_lifecycle_indexes.sql",
+  ),
 ];
 
 const TEST_AES_KEY_B64 = btoa("0123456789abcdef0123456789abcdef");
@@ -761,19 +765,22 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     expect(run1.sent.E3).toBe(1); // pending30h (já fora da janela do E2)
     expect(run1.sent.E5).toBe(1); // lited3
     expect(run1.sent.E6).toBe(1); // lited7 (já fora da janela do E5)
-    expect(run1.skippedUnsubscribed).toBe(1); // optout@teste.com
+    // Opt-out é filtrado diretamente no SQL via NOT EXISTS (email_logs ...)
+    expect(run1.skippedUnsubscribed).toBe(0);
     expect(run1.failed).toBe(0);
+    expect(run1.budgetExhausted).toBe(false);
     expect(sentEmails.map((e) => e.to)).not.toContain("optout@teste.com");
     expect(sentEmails.map((e) => e.to)).not.toContain("japagou@teste.com");
     expect(sentEmails.map((e) => e.to)).not.toContain("prod7@teste.com");
 
     const totalAfterRun1 = sentEmails.length;
 
-    // 2ª execução idêntica -> ZERO envios duplicados
+    // 2ª execução idêntica -> ZERO envios duplicados (filtrados no SQL via NOT EXISTS)
     const run2 = await runLifecycleCron(env, nowMs, { fetchImpl: mockFetch });
     expect(run2.sent).toEqual({ E2: 0, E3: 0, E4: 0, E5: 0, E6: 0 });
-    expect(run2.skippedDuplicate).toBe(4);
-    expect(run2.skippedUnsubscribed).toBe(1);
+    expect(run2.skippedDuplicate).toBe(0);
+    expect(run2.skippedUnsubscribed).toBe(0);
+    expect(run2.budgetExhausted).toBe(false);
     expect(sentEmails.length).toBe(totalAfterRun1);
   });
 });

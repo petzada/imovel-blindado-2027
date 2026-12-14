@@ -43,6 +43,7 @@ import { createLlmsTxtRoutes } from "./pages/llms-txt";
 import { renderLpFunilA } from "./pages/lp-funil-a";
 import { createLpFunilBRoutes } from "./pages/lp-funil-b";
 import { createSitemapRoutes } from "./pages/sitemap";
+import { createContentRoutes } from "./routes/content";
 import { createMediaRoutes } from "./routes/media";
 import { createPortfolioRoutes } from "./routes/portfolio";
 import { createQuizRoutes, type QuizRouteDeps } from "./routes/quiz";
@@ -102,6 +103,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.route("/", createLedgerRoutes(requireAuth, requireTier));
 
   // Mídia HLS autenticada no R2 com suporte a Range (IB-018 — exige tier >= LITE)
+  app.route("/", createContentRoutes(requireAuth));
   app.route("/", createMediaRoutes(requireAuth, requireTier));
 
   // Billing, assinatura e desligamento de auto-renew (IB-020 / IB-025 — exige auth)

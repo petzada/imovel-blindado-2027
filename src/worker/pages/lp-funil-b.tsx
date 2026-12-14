@@ -52,7 +52,7 @@ function tags(env: Partial<Env> = {}) {
 
 export function createLpFunilBRoutes(): Hono<{ Bindings: Env }> {
   const routes = new Hono<{ Bindings: Env }>()
-  routes.get("/saas", c => {
+  routes.get("/saas", async c => {
     // O checkout é uma SPA estática. A mesma rota SSR expõe apenas os IDs públicos.
     if (c.req.query("config") === "tracking") return c.json(tags(c.env))
     const url = new URL("/saas", c.req.url).href
@@ -69,6 +69,10 @@ export function createLpFunilBRoutes(): Hono<{ Bindings: Env }> {
         "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text },
       })) },
     ]
+    const manifest = await c.env.ASSETS.fetch(new URL("/express-manifest.json", c.req.url))
+    const entries = await manifest.json<Record<string, { file: string }>>().catch(() => null)
+    const script = entries?.["src/web/entries/express.tsx"]?.file
+    if (!script) return c.text("Calculadora indisponível", 503)
     const page = <html lang="pt-BR"><head>
       <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>{title}</title><meta name="description" content={description} /><link rel="canonical" href={url} />
@@ -115,7 +119,7 @@ export function createLpFunilBRoutes(): Hono<{ Bindings: Env }> {
         <section><h2>Perguntas frequentes</h2>{faq.map(([q, a]) => <details><summary>{q}</summary><p>{a}</p></details>)}</section>
       </main>
       <footer>Simulação educacional. As estimativas não substituem a apuração por contador ou a revisão de um advogado.</footer>
-      <script type="module" src="/assets/express.js" />
+      <script type="module" src={"/" + script} />
     </body></html>
     return c.html("<!doctype html>" + page.toString())
   })

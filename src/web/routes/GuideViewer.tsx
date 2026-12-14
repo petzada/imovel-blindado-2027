@@ -1,8 +1,7 @@
-import { Component, Suspense, useState, type ReactNode } from "react"
+import { Component, lazy, Suspense, useState, type ReactNode } from "react"
 import { Link, useOutletContext, useParams } from "react-router-dom"
 import { CheckCircle2, ChevronRight } from "lucide-react"
-import { kit, modules } from "@/content/mdx"
-import { guideComponents } from "@/components/mdx/GuideComponents"
+import catalog from "../../shared/guides.json"
 import { Failure, Loading } from "@/components/RequestState"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
@@ -18,7 +17,22 @@ class ReadingBoundary extends Component<{ children: ReactNode }> {
   }
 }
 
+const { modules, kit } = catalog
 const root = "/app/guia"
+
+// Uma leitura por montagem. Não reutilizar o texto entre sessões ou slugs.
+function PaidReading({ slug, inKit, children }: { slug: string; inKit: boolean; children: ReactNode }) {
+  const [Reading] = useState(() => lazy(async () => {
+    const { loadGuide } = await import("@/content/loadGuide")
+    const Content = await loadGuide(slug)
+    return { default: ({ children }: { children: ReactNode }) => Content
+      ? <><Content />{children}</>
+      : <Button asChild><Link to={inKit ? "/app/conta?offer=BUMP_KIT" : "/app/conta?upgrade=GUIDE"}>
+          {inKit ? "Ver oferta do Kit Blindagem" : "Conhecer o plano Pro"}
+        </Link></Button> }
+  }))
+  return <ReadingBoundary><Suspense fallback={<Loading />}><Reading>{children}</Reading></Suspense></ReadingBoundary>
+}
 
 function readProgress(key: string): string[] {
   try {
@@ -34,6 +48,7 @@ export default function GuideViewer() {
   if (!inKit && entitlement.tier === "FREE") return <>
     <h1 className="text-2xl font-semibold">Guia de locação · 2027</h1>
     <p>Os seis módulos estão disponíveis nos planos Lite e Pro.</p>
+    <Button asChild><Link to="/app/conta?upgrade=GUIDE">Conhecer o plano Pro</Link></Button>
     <Button asChild><Link to={root + "/kit"}>Kit Blindagem</Link></Button>
   </>
   return <Reader key={user.id} storageKey={"guide:v1:" + user.id} slug={slug}
@@ -90,13 +105,12 @@ function Reader({ storageKey, slug, inKit, locked }: {
             <p className="text-sm font-semibold text-accent">{inKit ? "Kit" : "Módulo"} {index + 1} · {current.minutes} min</p>
             <h1 className="text-2xl font-semibold sm:text-[32px] sm:leading-10">{current.title}</h1>
           </header>
-          <ReadingBoundary key={slug}><Suspense fallback={<Loading />}>
-            <current.Content components={guideComponents} />
-          </Suspense></ReadingBoundary>
+          <PaidReading key={current.slug} slug={current.slug} inKit={inKit}>
+            <Button className="w-full" variant={complete ? "secondary" : "default"} aria-pressed={complete} onClick={toggle}>
+              <CheckCircle2 aria-hidden />{complete ? "Concluído · Desfazer" : "Marcar como concluído"}
+            </Button>
+          </PaidReading>
         </article>
-        <Button className="w-full" variant={complete ? "secondary" : "default"} aria-pressed={complete} onClick={toggle}>
-          <CheckCircle2 aria-hidden />{complete ? "Concluído · Desfazer" : "Marcar como concluído"}
-        </Button>
         <nav aria-label="Navegar entre textos" className="grid grid-cols-2 gap-3">
           <Button variant="outline" asChild><Link to={previous ? root + "/" + previous.slug : summary}>{previous ? "Anterior" : "Sumário"}</Link></Button>
           <Button variant="outline" asChild><Link to={next ? root + "/" + next.slug : summary}>{next ? "Próximo" : "Sumário"}</Link></Button>

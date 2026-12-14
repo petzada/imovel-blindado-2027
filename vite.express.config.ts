@@ -13,11 +13,12 @@ export default mergeConfig(
     build: {
       outDir: "dist/web",
       emptyOutDir: false,
+      manifest: "express-manifest.json",
       copyPublicDir: false,
       rollupOptions: {
         input: path.resolve(__dirname, "src/web/entries/express.tsx"),
         output: {
-          entryFileNames: "assets/express.js",
+          entryFileNames: "assets/express-[hash].js",
           chunkFileNames: "assets/express-[name]-[hash].js",
           assetFileNames: "assets/express-[name]-[hash][extname]",
           inlineDynamicImports: true,

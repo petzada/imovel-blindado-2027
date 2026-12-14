@@ -31,6 +31,10 @@ const MIGRATIONS = [
     path.dirname(fileURLToPath(import.meta.url)),
     "db/migrations/0005_funnel_b_google_ec.sql"
   ),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0006_lifecycle_indexes.sql"
+  ),
 ];
 
 const TEST_AES_KEY_B64 = btoa("0123456789abcdef0123456789abcdef");

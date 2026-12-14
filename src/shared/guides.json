@@ -1,0 +1,46 @@
+{
+  "modules": [
+    {
+      "slug": "modulo-01",
+      "title": "O que muda na temporada em 2027",
+      "minutes": 7
+    },
+    {
+      "slug": "modulo-02",
+      "title": "Os dois gatilhos da pessoa física",
+      "minutes": 3
+    },
+    {
+      "slug": "modulo-03",
+      "title": "Taxa de limpeza e Carnê-Leão",
+      "minutes": 4
+    },
+    {
+      "slug": "modulo-04",
+      "title": "Pessoa física ou holding patrimonial?",
+      "minutes": 4
+    },
+    {
+      "slug": "modulo-05",
+      "title": "90 ou 91 dias? Prazo e copropriedade",
+      "minutes": 4
+    },
+    {
+      "slug": "modulo-06",
+      "title": "Documentos e obrigações de 2027",
+      "minutes": 3
+    }
+  ],
+  "kit": [
+    {
+      "slug": "kit-bump-carne-leao",
+      "title": "Carnê-Leão e extratos de reservas",
+      "minutes": 5
+    },
+    {
+      "slug": "kit-bump-clausulas-91d",
+      "title": "Cláusulas para contratos acima de 90 dias",
+      "minutes": 5
+    }
+  ]
+}

@@ -41,6 +41,7 @@ const MIGRATIONS = [
   path.resolve(here, "db/migrations/0003_monthly_ledger_unique.sql"),
   path.resolve(here, "db/migrations/0004_woovi_and_renewals.sql"),
   path.resolve(here, "db/migrations/0005_funnel_b_google_ec.sql"),
+  path.resolve(here, "db/migrations/0006_lifecycle_indexes.sql"),
 ];
 
 const TEST_AES_KEY_B64 = btoa("0123456789abcdef0123456789abcdef");
@@ -375,16 +376,17 @@ describe("IB-026 — Backend Funil B (Express Lead + Checkout SaaS + E4 Dia 3)",
     expect(run1.sent.E4).toBe(1);
     expect(run1.sent.E2).toBe(0);
     expect(run1.sent.E3).toBe(0);
-    expect(run1.skippedUnsubscribed).toBe(1);
+    // Opt-out é filtrado diretamente no SQL via NOT EXISTS (email_logs ...)
+    expect(run1.skippedUnsubscribed).toBe(0);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.to).toBe("lead.e4@exemplo.com");
 
-    // Segunda execução deduplica E4
+    // Segunda execução deduplica E4 diretamente no SQL (ZERO reenvio)
     const run2 = await runLifecycleCron(env, nowMs + 60_000, {
       fetchImpl: fakeFetch,
     });
     expect(run2.sent.E4).toBe(0);
-    expect(run2.skippedDuplicate).toBe(1);
+    expect(run2.skippedDuplicate).toBe(0);
     expect(sent).toHaveLength(1);
   });
 });

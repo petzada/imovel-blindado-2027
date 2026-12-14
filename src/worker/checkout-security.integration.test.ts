@@ -15,6 +15,7 @@ const MIGRATIONS = [
   path.resolve(here, "db/migrations/0003_monthly_ledger_unique.sql"),
   path.resolve(here, "db/migrations/0004_woovi_and_renewals.sql"),
   path.resolve(here, "db/migrations/0005_funnel_b_google_ec.sql"),
+  path.resolve(here, "db/migrations/0006_lifecycle_indexes.sql"),
 ];
 
 function setup(overrides: Partial<Env> = {}) {

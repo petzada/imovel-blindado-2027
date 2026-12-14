@@ -114,7 +114,7 @@ export function renderLpFunilA({ origin, metaPixelId }: { origin: string; metaPi
         <section>
           <h2>Os 4 Choques que Ninguém Explicou para Quem Aluga por Temporada</h2>
           <ol>
-          <li><strong>Regra dos 90 dias (Art. 253):</strong> estadias até 90 dias caem na regra de hotelaria (<strong>6,30%</strong> em 2027 → <strong>~16,5%</strong> em 2033) e <strong>perdem o Redutor Social</strong> de ~R$ 653/mês por imóvel.</li>
+          <li><strong>Regra dos 90 dias (Art. 253):</strong> locações por temporada de até 90 dias ininterruptos usam 60% da alíquota padrão (<strong>6,30%</strong> em 2027 → <strong>~16,5%</strong> em 2033) e <strong>perdem o Redutor Social</strong> de ~R$ 653/mês por imóvel.</li>
           <li><strong>O Duplo Golpe da Taxa de Limpeza:</strong> tudo o que o hóspede paga (diária + limpeza) soma para estourar o gatilho PF (<strong>4+ imóveis e &gt; R$ 240 mil + IPCA ≈ R$ 261k</strong>) e entra no Carnê-Leão — mas a diarista avulsa <strong>não deduz</strong> no Carnê-Leão PF.</li>
           <li><strong>A Falsa Promessa da Holding Patrimonial:</strong> na PJ você paga CBS/IBS <strong>desde o 1º imóvel</strong> (mesmo tendo só 2 ou 3!), paga ITBI na integralização (Tema 796 STF) e agora entra na <strong>Lei 15.270/2025</strong> (10% de IRRF se sacar &gt; R$ 50k/mês + IRPFM acima de R$ 600k/ano). Quem tem 3 studios na PF pode <strong>perder dinheiro</strong> abrindo Holding!</li>
           <li><strong>O Gatilho Oculto dos +20% (Art. 251 §2º):</strong> mesmo sem ter estourado em 2026, se você passar de ~R$ 313 mil com 4+ imóveis <strong>durante 2027</strong>, vira contribuinte imediatamente no próprio ano (com CNPJ Técnico + NFS-e Nacional).</li>

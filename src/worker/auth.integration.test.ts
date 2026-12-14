@@ -30,6 +30,10 @@ const MIGRATIONS = [
     path.dirname(fileURLToPath(import.meta.url)),
     "db/migrations/0005_funnel_b_google_ec.sql"
   ),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0006_lifecycle_indexes.sql"
+  ),
 ];
 
 function setup(overrides: Partial<Env> = {}) {
