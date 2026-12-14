@@ -14,7 +14,7 @@ export default function DownsellOffer() {
           <label key={id} className="flex cursor-pointer items-start gap-3 rounded-panel border p-4 has-checked:border-pro has-checked:bg-pro-soft">
             <input type="radio" className="mt-1 size-5 shrink-0" name="plan" checked={plan === id} onChange={() => setPlan(id)} />
             {id === "PRO_SEMI_197" ? <span>Mais escolhida · <strong>Plano Semestral por R$ 197</strong> (6 meses completos cobrindo toda a virada de jan–jun/2027 + declaração de IRPF)</span>
-              : <span><strong>Plano Mensal por R$ 39/mês</strong> (Cartão ou Pix avulso — cancele quando quiser em 1 clique)</span>}
+              : <span><strong>Plano Mensal por R$ 39/mês</strong> (Cartão, Pix avulso ou Pix Automático)</span>}
           </label>)}
       </fieldset>
     </Payment>

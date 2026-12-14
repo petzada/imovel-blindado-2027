@@ -14,12 +14,16 @@ import { getPortfolio } from "@/lib/api/portfolio"
 import { buildImport, expenseKeys, expensesFor, fields, type Draft } from "@/lib/csv-import"
 import { closeMonth, parseCents, reais } from "@/lib/fiscal-adapters"
 import { parseAirbnbCsv, type AirbnbParseResult } from "@/lib/parsers/airbnb-csv"
+import { parseBookingCsv } from "@/lib/parsers/booking-csv"
+
+const platforms = { AIRBNB_CSV: "Airbnb", BOOKING_CSV: "Booking.com" }
+type Source = keyof typeof platforms
 
 export default function CsvImporter() {
   const { entitlement, refreshMe } = useAccount()
   const [open, setOpen] = useState(true)
   return <>
-    <h1 className="text-2xl font-semibold sm:text-3xl">Importar CSV do Airbnb</h1>
+    <h1 className="text-2xl font-semibold sm:text-3xl">Importar CSV de reservas</h1>
     {entitlement.isProActive ? <Upload /> : <>
       <p>A importação e o fechamento mensal do Carnê-Leão fazem parte do plano Pro.</p>
       <Button variant="pro" onClick={() => setOpen(true)}>Conhecer o Pro</Button>
@@ -31,6 +35,7 @@ export default function CsvImporter() {
 type Saved = { ok: boolean; importedCount: number; createdCount: number; updatedCount: number }
 
 function Upload() {
+  const [source, setSource] = useState<Source>("AIRBNB_CSV")
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<{ name: string; parsed: AirbnbParseResult }>()
   const [busy, setBusy] = useState(false)
@@ -45,15 +50,24 @@ function Upload() {
     setError("")
     setBusy(true)
     try {
-      const parsed = parseAirbnbCsv(await selected.text())
+      const parsed: AirbnbParseResult = (source === "BOOKING_CSV" ? parseBookingCsv : parseAirbnbCsv)(await selected.text())
       if (!parsed.months.length) setError(parsed.warnings.map(w => w.message).join(" ") || "Nenhuma reserva encontrada. Confira o extrato.")
       else setFile({ name: selected.name, parsed })
-    } catch { setError("Falha ao ler o CSV. Confira o histórico de transações do Airbnb.") }
+    } catch { setError("Falha ao ler o CSV. Confira o extrato e a plataforma selecionada.") }
     finally { setBusy(false) }
   }
-  if (file) return <Preview parsed={file.parsed} name={file.name} reset={() => setFile(undefined)} />
+  if (file) return <Preview source={source} parsed={file.parsed} name={file.name} reset={() => setFile(undefined)} />
   return <Card className="space-y-4 border-dashed border-input p-6 text-center"
     onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void read(e.dataTransfer.files) }}>
+    <fieldset disabled={busy}>
+      <legend className="mx-auto font-semibold">Plataforma do extrato</legend>
+      <div className="flex flex-wrap justify-center gap-3">
+        {(Object.keys(platforms) as Source[]).map(id => <label key={id} className="flex min-h-11 items-center gap-2">
+          <input type="radio" name="platform" checked={source === id} onChange={() => { setSource(id); setError("") }} />
+          {platforms[id]}
+        </label>)}
+      </div>
+    </fieldset>
     <FileUp className="mx-auto size-8 text-accent" aria-hidden />
     <CardTitle>Arraste o histórico de transações para cá</CardTitle>
     <p>O arquivo fica neste navegador. Só enviamos os totais mensais quando você salvar.</p>
@@ -75,14 +89,14 @@ function Summary({ row }: { row: Omit<Totals, "cleaningFeeSharePct"> }) {
   </dl>
 }
 
-function Preview({ parsed, name, reset }: { parsed: AirbnbParseResult; name: string; reset: () => void }) {
+function Preview({ source, parsed, name, reset }: { source: Source; parsed: AirbnbParseResult; name: string; reset: () => void }) {
   const portfolio = useResource(getPortfolio)
   const [links, setLinks] = useState(new Map<string, string>())
   const [draft, setDraft] = useState<Draft>({})
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState<Saved>()
   const [failure, setFailure] = useState(false)
-  const { payload, groups, error } = buildImport(parsed, links, draft)
+  const { payload, groups, error } = buildImport(parsed, links, draft, source)
   const invalid = Object.values(draft).some(v => parseCents(v) === null)
   const locked = saving || !!saved
 
@@ -113,7 +127,7 @@ function Preview({ parsed, name, reset }: { parsed: AirbnbParseResult; name: str
   }
 
   return <>
-    <p role="status" className="break-all">{name} · {parsed.distinctListingsCount} anúncio(s) · {parsed.months.length} mês(es)</p>
+    <p role="status" className="break-all">{platforms[source]} · {name} · {parsed.distinctListingsCount} anúncio(s) · {parsed.months.length} mês(es)</p>
     {parsed.warnings.map(w => <p key={w.code} className="rounded-control bg-warning-soft p-3 text-warning">{w.message}</p>)}
     <fieldset disabled={locked} className="min-w-0 space-y-5">
       <Card className="p-4 sm:p-6">
@@ -174,7 +188,7 @@ function Preview({ parsed, name, reset }: { parsed: AirbnbParseResult; name: str
     {invalid && <p role="alert" className="text-danger">Corrija os campos destacados para calcular e salvar.</p>}
     {failure && <p role="alert" className="text-danger">Não foi possível confirmar a importação. Confira a conexão e tente novamente.</p>}
     {saved ? <p role="status" className="text-success">{saved.importedCount} registro(s) salvos, {saved.createdCount} novos e {saved.updatedCount} atualizados. O painel mostra o ano corrente.</p>
-      : <p className="rounded-control bg-warning-soft p-3 text-warning">O envio substitui os totais do Airbnb para o mesmo mês e vínculo. Se você já importou este período com outro vínculo de imóvel, o lançamento anterior continua salvo e a receita do termômetro pode ficar duplicada. Mantenha o mesmo vínculo usado na importação anterior.</p>}
+      : <p className="rounded-control bg-warning-soft p-3 text-warning">O envio substitui os totais de {platforms[source]} para o mesmo mês e vínculo. Se você já importou este período com outro vínculo de imóvel, o lançamento anterior continua salvo e a receita do termômetro pode ficar duplicada. Mantenha o mesmo vínculo usado na importação anterior.</p>}
     <div className="flex flex-wrap gap-3">
       {saved ? <Button asChild><Link to="/app">Ver termômetro</Link></Button>
         : <Button loading={saving} disabled={!!error || invalid} onClick={save}>{saving ? "Salvando…" : "Salvar no ledger"}</Button>}

@@ -119,6 +119,62 @@ export async function buildUnsubscribeUrl(
   return `${baseUrl}/api/email/unsubscribe?token=${encodeURIComponent(token)}`;
 }
 
+export async function createRenewalCancelToken(
+  env: Pick<Env, "BETTER_AUTH_SECRET" | "ENVIRONMENT" | "BETTER_AUTH_URL">,
+  subscriptionId: string,
+): Promise<string> {
+  const trimmed = subscriptionId.trim();
+  const secret = resolveAuthSecret(env);
+  const payload = toBase64Url(trimmed);
+  const rawSig = await hmacSha256Base64(`ib_cancel_sub:${trimmed}`, secret);
+  const urlSig = rawSig
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  return `${payload}.${urlSig}`;
+}
+
+export async function verifyRenewalCancelToken(
+  env: Pick<Env, "BETTER_AUTH_SECRET" | "ENVIRONMENT" | "BETTER_AUTH_URL">,
+  token: string,
+): Promise<string | null> {
+  const trimmed = token.trim();
+  const dotIdx = trimmed.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === trimmed.length - 1) return null;
+
+  const payload = trimmed.slice(0, dotIdx);
+  const providedSig = trimmed.slice(dotIdx + 1);
+  const subscriptionId = fromBase64Url(payload);
+  if (!subscriptionId) return null;
+
+  const secret = resolveAuthSecret(env);
+  const rawExpected = await hmacSha256Base64(
+    `ib_cancel_sub:${subscriptionId}`,
+    secret,
+  );
+  const expectedSig = rawExpected
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+
+  if (!timingSafeEqual(providedSig, expectedSig)) {
+    return null;
+  }
+  return subscriptionId;
+}
+
+export async function buildRenewalCancelUrl(
+  env: Pick<Env, "BETTER_AUTH_SECRET" | "ENVIRONMENT" | "BETTER_AUTH_URL">,
+  subscriptionId: string,
+): Promise<string> {
+  const baseUrl = (env.BETTER_AUTH_URL?.trim() || "http://localhost:8787").replace(
+    /\/$/,
+    "",
+  );
+  const token = await createRenewalCancelToken(env, subscriptionId);
+  return `${baseUrl}/api/billing/cancel-renewal?token=${encodeURIComponent(token)}`;
+}
+
 function renderEmailLayout(params: {
   preheader: string;
   heading: string;
@@ -516,6 +572,143 @@ export function renderRefundConfirmationEmail(input: {
   const text = [
     `Confirmamos o reembolso do pedido ${input.orderId} no valor de ${valueFormatted} dentro da garantia de 7 dias.`,
     "Seus acessos e eventuais renovações automáticas vinculadas a este pedido foram atualizados.",
+    "",
+    CRC_OAB_DISCLAIMER,
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+// ---------------------------------------------------------------------------
+// IB-025 — Aviso Prévio de Renovação (7 dias antes — Transacional)
+// ---------------------------------------------------------------------------
+
+export function renderRenewalNotice7dEmail(input: {
+  recipientName?: string | null;
+  planLabel: string;
+  amountCents: number;
+  renewalDateLabel: string;
+  cancelUrl: string;
+  billingUrl: string;
+}): RenderedEmail {
+  const greeting = input.recipientName?.trim()
+    ? `Olá, ${escapeHtml(input.recipientName.trim())}.`
+    : "Olá.";
+  const valueFormatted = formatBrl(input.amountCents / 100);
+  const subject = `Aviso prévio: sua assinatura ImóvelBlindado 2027 renova em ${input.renewalDateLabel}`;
+
+  const bodyHtml = [
+    `<p style="margin:0 0 12px 0;">${greeting}</p>`,
+    `<p style="margin:0 0 12px 0;">Em <strong>${escapeHtml(input.renewalDateLabel)}</strong> (daqui a 7 dias), sua assinatura <strong>${escapeHtml(input.planLabel)}</strong> será renovada automaticamente no cartão cadastrado no valor de <strong>${escapeHtml(valueFormatted)}</strong>.</p>`,
+    `<p style="margin:0 0 12px 0;">Se quiser manter o acesso PRO sem interrupção (Termômetro IPCA, CSV Airbnb/Booking, curva 2027–2033 e Dossiê PDF), você não precisa fazer nada.</p>`,
+    `<p style="margin:0 0 4px 0;">Prefere não renovar? Você pode cancelar a renovação automática em 1 clique clicando no botão abaixo — seu acesso já pago permanece ativo até o fim do período atual.</p>`,
+  ].join("");
+
+  const secondaryHtml = `Você também pode gerenciar sua assinatura no painel: <a href="${escapeHtml(input.billingUrl)}" style="color:#0f172a;">Minha conta e assinatura</a>.`;
+
+  const html = renderEmailLayout({
+    preheader: `Renovação programada para ${input.renewalDateLabel} (${valueFormatted}). Cancele em 1 clique se preferir.`,
+    heading: "Aviso prévio de renovação automática",
+    bodyHtml,
+    ctaLabel: "Cancelar renovação automática (1 clique)",
+    ctaUrl: input.cancelUrl,
+    secondaryHtml,
+  });
+
+  const text = [
+    input.recipientName?.trim() ? `Olá, ${input.recipientName.trim()}.` : "Olá.",
+    "",
+    `Aviso prévio: sua assinatura ${input.planLabel} será renovada automaticamente em ${input.renewalDateLabel} no valor de ${valueFormatted}.`,
+    `Para cancelar a renovação automática em 1 clique (mantendo seu acesso até o fim do período pago): ${input.cancelUrl}`,
+    `Painel de assinatura: ${input.billingUrl}`,
+    "",
+    CRC_OAB_DISCLAIMER,
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+// ---------------------------------------------------------------------------
+// IB-025 — Falha definitiva na renovação automática (após D+1 / D+3 / D+5)
+// ---------------------------------------------------------------------------
+
+export function renderRenewalFailedEmail(input: {
+  recipientName?: string | null;
+  planLabel: string;
+  amountCents: number;
+  gracePeriodDays: number;
+  billingUrl: string;
+}): RenderedEmail {
+  const greeting = input.recipientName?.trim()
+    ? `Olá, ${escapeHtml(input.recipientName.trim())}.`
+    : "Olá.";
+  const valueFormatted = formatBrl(input.amountCents / 100);
+  const subject =
+    "Não conseguimos renovar sua assinatura PRO — renovação automática pausada";
+
+  const bodyHtml = [
+    `<p style="margin:0 0 12px 0;">${greeting}</p>`,
+    `<p style="margin:0 0 12px 0;">Tentamos renovar sua assinatura <strong>${escapeHtml(input.planLabel)}</strong> (${escapeHtml(valueFormatted)}) durante o período de carência de ${input.gracePeriodDays} dias, mas o pagamento no cartão cadastrado não foi aprovado.</p>`,
+    `<p style="margin:0 0 12px 0;">A renovação automática foi desativada para evitar novas tentativas. Caso você tenha adquirido o acesso Lite vitalício, ele continua liberado normalmente; para reativar os recursos PRO, basta atualizar sua forma de pagamento no painel.</p>`,
+  ].join("");
+
+  const html = renderEmailLayout({
+    preheader: `Pagamento de ${valueFormatted} não aprovado após as retentativas. Atualize seu pagamento no painel.`,
+    heading: "Renovação automática não aprovada",
+    bodyHtml,
+    ctaLabel: "Reativar Plano PRO no Painel",
+    ctaUrl: input.billingUrl,
+  });
+
+  const text = [
+    input.recipientName?.trim() ? `Olá, ${input.recipientName.trim()}.` : "Olá.",
+    "",
+    `Não conseguimos renovar sua assinatura ${input.planLabel} (${valueFormatted}) após as retentativas do período de carência de ${input.gracePeriodDays} dias.`,
+    "A renovação automática foi desativada. Reative o Plano PRO quando quiser em:",
+    input.billingUrl,
+    "",
+    CRC_OAB_DISCLAIMER,
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+// ---------------------------------------------------------------------------
+// IB-024 — Falha na cobrança recorrente do Pix Automático (regularização)
+// ---------------------------------------------------------------------------
+
+export function renderPixAutoChargeFailedEmail(input: {
+  recipientName?: string | null;
+  planLabel: string;
+  amountCents: number;
+  gracePeriodDays: number;
+  billingUrl: string;
+}): RenderedEmail {
+  const name = input.recipientName?.trim();
+  const greeting = name ? `Olá, ${escapeHtml(name)}.` : "Olá.";
+  const valueFormatted = formatBrl(input.amountCents / 100);
+  const subject = "Não conseguimos cobrar seu Pix Automático — regularize em até 5 dias";
+
+  const bodyHtml = [
+    `<p style="margin:0 0 12px 0;">${greeting}</p>`,
+    `<p style="margin:0 0 12px 0;">A cobrança recorrente de <strong>${escapeHtml(valueFormatted)}</strong> da sua assinatura <strong>${escapeHtml(input.planLabel)}</strong> via Pix Automático não foi concluída pelo seu banco.</p>`,
+    `<p style="margin:0 0 12px 0;">Você tem ${input.gracePeriodDays} dias para regularizar: confira saldo/limite do Pix Automático no app do banco ou escolha outra forma de pagamento no painel.</p>`,
+  ].join("");
+
+  const html = renderEmailLayout({
+    preheader: `Cobrança de ${valueFormatted} via Pix Automático não concluída. Regularize em até ${input.gracePeriodDays} dias.`,
+    heading: "Cobrança do Pix Automático não concluída",
+    bodyHtml,
+    ctaLabel: "Regularizar no Painel",
+    ctaUrl: input.billingUrl,
+  });
+
+  const text = [
+    name ? `Olá, ${name}.` : "Olá.",
+    "",
+    `A cobrança recorrente de ${valueFormatted} da assinatura ${input.planLabel} via Pix Automático não foi concluída pelo seu banco.`,
+    `Você tem ${input.gracePeriodDays} dias para regularizar em:`,
+    input.billingUrl,
     "",
     CRC_OAB_DISCLAIMER,
   ].join("\n");

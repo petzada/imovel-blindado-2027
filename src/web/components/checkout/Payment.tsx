@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,6 +11,8 @@ import { api, ApiError } from "@/lib/api/client"
 import { attemptKey, contentId, destination, frontTotal, read, save, trackPayment, type OrderStatus } from "@/lib/checkout/state"
 import { startPixel } from "@/lib/quiz"
 import { devToken } from "@/lib/turnstile"
+
+const PixAutoCheckout = lazy(() => import("../PixAutoCheckout").then(module => ({ default: module.PixAutoCheckout })))
 
 type Contact = { name?: string; email?: string }
 type QuizSession = { quizSessionId?: string; answers?: Contact }
@@ -36,6 +38,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   const front = !plan
   const saved = !front && read("ib:method") === "CARD"
   const [method, setMethod] = useState<Method>(saved ? "SAVED_CARD" : "PIX")
+  const [automatic, setAutomatic] = useState(false)
   const [installments, setInstallments] = useState(1)
   const [tokenize, setTokenize] = useState<Tokenize | null>(null)
   const ready = useCallback((fn: Tokenize | null) => setTokenize(() => fn), [])
@@ -145,11 +148,18 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
     <PixPayment pix={pix} paid={complete} reset={() => { save(pix.scope, ""); save(pixKey, ""); setPix(undefined) }} />
   </section>
 
+  if (automatic && plan) return <Suspense fallback={<p role="status">Carregando Pix Automático…</p>}>
+    <PixAutoCheckout plan={plan} busy={busy} setBusy={setBusy} back={() => setAutomatic(false)} />
+  </Suspense>
+
   return <form className="grid min-w-0 gap-4" onSubmit={submit}>
     <fieldset disabled={busy} className="grid min-w-0 gap-4">
       {children}
       {summary}
       {front && <ContactFields quiz={quiz} />}
+      {plan && <Button variant="outline" onClick={() => { setVerification(""); setAutomatic(true) }}>
+        Pix Automático (renova sozinho)
+      </Button>}
       <Tabs value={method} onValueChange={value => { setMethod(value as Method); setInstallments(1); setError("") }}>
         <TabsList aria-label="Forma de pagamento">
           {saved && <TabsTrigger value="SAVED_CARD">Cartão salvo · 1 clique</TabsTrigger>}

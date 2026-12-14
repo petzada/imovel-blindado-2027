@@ -29,6 +29,8 @@ ADMIN_API_SECRET=
 
 # Pagamentos R2 (Woovi Pix Automático)
 WOOVI_APP_ID=
+# Apenas dev local (opcional): SPKI PEM para validar webhooks Woovi assinados no smoke test
+WOOVI_WEBHOOK_PUBLIC_KEY=
 
 # Tracking R2 (Google Ads Enhanced Conversions)
 GOOGLE_ADS_CUSTOMER_ID=

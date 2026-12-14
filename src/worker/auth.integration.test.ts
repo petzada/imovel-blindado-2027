@@ -18,6 +18,14 @@ const MIGRATIONS = [
     path.dirname(fileURLToPath(import.meta.url)),
     "db/migrations/0002_entitlements_lite_lifetime.sql"
   ),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0003_monthly_ledger_unique.sql"
+  ),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0004_woovi_and_renewals.sql"
+  ),
 ];
 
 function setup(overrides: Partial<Env> = {}) {

@@ -180,30 +180,58 @@ export const subscriptions = sqliteTable(
   "subscriptions",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     provider: text("provider").notNull(), // 'ABACATEPAY' | 'WOOVI'
-    providerSubId: text("provider_sub_id").notNull(), // CARD_TOKEN_CRON: id interno (ex.: `cardtoken:<id>`)
+    providerSubId: text("provider_sub_id").notNull(), // CARD_TOKEN_CRON: `cardtoken:<id>` | WOOVI: globalID/correlationID
     paymentMethodId: text("payment_method_id").references(
       () => paymentMethods.id,
       { onDelete: "set null" }
     ), // cartão tokenizado usado na renovação CARD_TOKEN_CRON
-    billingMethod: text("billing_method").notNull(), // 'CARD_TOKEN_CRON' | 'CARD_SUB' | 'PIX_AUTO' | 'PIX_ONE_TIME'
+    billingMethod: text("billing_method").notNull(), // 'CARD_TOKEN_CRON' | 'CARD_SUB' | 'WOOVI_PIX_AUTO' | 'PIX_ONE_TIME'
     cycle: text("cycle").notNull(), // 'MONTHLY' | 'SEMIANNUALLY' | 'ANNUALLY'
-    status: text("status").notNull(), // 'PENDING_MANDATE' | 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'EXPIRED'
+    planKey: text("plan_key"), // 'PRO_ANNUAL_297' | 'PRO_SEMI_197' | 'PRO_MONTHLY_39' | 'SAAS_ANNUAL_397' | 'SAAS_MONTHLY_49'
+    status: text("status").notNull(), // 'PENDING_APPROVAL' | 'ACTIVE' | 'PAST_DUE' | 'REJECTED' | 'CANCELLED' | 'EXPIRED'
     autoRenew: integer("auto_renew").notNull().default(0),
     amountCents: integer("amount_cents").notNull(),
     renewalNoticeSentAt: integer("renewal_notice_sent_at"),
-    currentPeriodEnd: integer("current_period_end").notNull(),
+    renewalAttempts: integer("renewal_attempts").notNull().default(0),
+    nextRetryAt: integer("next_retry_at"),
+    currentPeriodEnd: integer("current_period_end").notNull().default(0),
+    idempotencyKey: text("idempotency_key"),
+    trackingEventId: text("tracking_event_id"),
+    customerName: text("customer_name"),
+    customerEmail: text("customer_email"),
+    customerPhone: text("customer_phone"),
+    utmSource: text("utm_source"),
+    utmMedium: text("utm_medium"),
+    utmCampaign: text("utm_campaign"),
+    utmContent: text("utm_content"),
+    utmTerm: text("utm_term"),
+    fbp: text("fbp"),
+    fbc: text("fbc"),
+    gclid: text("gclid"),
+    clientIpAddress: text("client_ip_address"),
+    clientUserAgent: text("client_user_agent"),
+    eventSourceUrl: text("event_source_url"),
+    brCode: text("br_code"),
+    qrCodeImageUrl: text("qr_code_image_url"),
+    paymentLinkUrl: text("payment_link_url"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [
     uniqueIndex("subscriptions_provider_sub_id_idx").on(table.providerSubId),
+    uniqueIndex("subscriptions_idempotency_key_idx").on(table.idempotencyKey),
     index("subscriptions_user_id_idx").on(table.userId),
   ]
 );
+
+export const webhookKeyCache = sqliteTable("webhook_key_cache", {
+  provider: text("provider").primaryKey(),
+  keysJson: text("keys_json").notNull(),
+  fetchedAt: integer("fetched_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});
 
 export const webhookEvents = sqliteTable(
   "webhook_events",

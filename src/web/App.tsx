@@ -14,6 +14,7 @@ const Portfolio = lazy(() => import("@/routes/Portfolio"))
 const GuideViewer = lazy(() => import("@/routes/GuideViewer"))
 const ComingSoon = lazy(() => import("@/components/ComingSoon"))
 const simulators = new Map([
+  ["art-487", lazy(() => import("@/routes/Art487Tool"))],
   ["csv", lazy(() => import("@/routes/CsvImporter"))],
   ["conta", lazy(() => import("@/routes/AccountBilling"))],
   ["holding", lazy(() => import("@/routes/HoldingCompare"))],

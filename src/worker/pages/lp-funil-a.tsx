@@ -146,7 +146,7 @@ export function renderLpFunilA({ origin, metaPixelId }: { origin: string; metaPi
         </section>
       </main>
       <footer>Simulação educacional. As estimativas não garantem economia nem substituem a apuração oficial por contador registrado no CRC ou parecer de advogado registrado na OAB.</footer>
-      <script>{raw(tracking(metaPixelId))}</script>
+      <script>{raw(tracking(metaPixelId?.trim()))}</script>
     </body>
   </html>
   return "<!doctype html>" + page.toString()

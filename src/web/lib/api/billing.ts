@@ -46,8 +46,8 @@ type Purchase = { paymentMethod: "PIX" | "SAVED_CARD"; plan?: never }
   )
 
 export const getBilling = (signal: AbortSignal) => api<Billing>("/api/billing", { signal })
-export const stopRenewal = () => api<Pick<Billing, "subscription">>("/api/billing/auto-renew", {
-  method: "POST", body: JSON.stringify({ enabled: false }),
+export const stopRenewal = (subscriptionId: string) => api<Pick<Billing, "subscription">>("/api/billing/cancel", {
+  method: "POST", body: JSON.stringify({ subscriptionId }),
 })
 export const getStatus = (id: string, signal: AbortSignal) =>
   api<{ status: string }>("/api/orders/" + encodeURIComponent(id) + "/status", { signal })

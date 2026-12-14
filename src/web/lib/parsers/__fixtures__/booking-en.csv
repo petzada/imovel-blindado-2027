@@ -1,0 +1,5 @@
+Book number,Arrival,Departure,Status,Price,Commission amount,Property name
+5200112233,2027-01-14,2027-01-19,ok,"$1,500.00","$225.00",Copacabana Ocean Studio
+5200112234,2027-01-20,2027-01-24,cancelled_by_guest,"$800.00","$0.00",Copacabana Ocean Studio
+5200112235,2027-02-01,2027-05-05,ok,"$9,500.00","$1,425.00",Floripa Beach House
+5200112236,2027-02-15,2027-02-18,no_show,"$600.00","$0.00",Pinheiros Loft

@@ -12,6 +12,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS = [
   path.resolve(here, "db/migrations/0001_initial.sql"),
   path.resolve(here, "db/migrations/0002_entitlements_lite_lifetime.sql"),
+  path.resolve(here, "db/migrations/0003_monthly_ledger_unique.sql"),
+  path.resolve(here, "db/migrations/0004_woovi_and_renewals.sql"),
 ];
 
 function setup(overrides: Partial<Env> = {}) {

@@ -18,6 +18,8 @@ export function toSimulationProperty(p: PropertyDTO): PropertyInput {
   }
 }
 
+export { compareArt487, LEGAL_CONSTANTS } from "@tax-engine/index"
+
 export const reais = (cents: number) => cents / 100
 
 export function monthlyCredits(properties: PropertyInput[]) {

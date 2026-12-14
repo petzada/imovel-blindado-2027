@@ -40,6 +40,10 @@ const MIGRATIONS = [
     path.dirname(fileURLToPath(import.meta.url)),
     "db/migrations/0003_monthly_ledger_unique.sql",
   ),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0004_woovi_and_renewals.sql",
+  ),
 ];
 
 const TEST_AES_KEY_B64 = btoa("0123456789abcdef0123456789abcdef");
@@ -411,7 +415,7 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ step: 1, answers: { propertyRange: "1_2" } }),
       },
-      { ...env, CHECKOUT_RATE_LIMITER: denyLimiter },
+      { ...env, QUIZ_RATE_LIMITER: denyLimiter },
     );
     expect(limited.status).toBe(429);
   });

@@ -17,7 +17,7 @@ export function expensesFor(prefix: string, draft: Draft) {
 }
 
 // A chave do upsert no D1 combina mês, origem e imóvel (inclusive sem vínculo).
-export function buildImport(parsed: AirbnbParseResult, links: Map<string, string>, draft: Draft) {
+export function buildImport(parsed: AirbnbParseResult, links: Map<string, string>, draft: Draft, source: "AIRBNB_CSV" | "BOOKING_CSV" = "AIRBNB_CSV") {
   const groups = new Map<string, Row>()
   for (const r of parsed.reservations) {
     const propertyId = links.get(r.listing) || undefined
@@ -43,5 +43,5 @@ export function buildImport(parsed: AirbnbParseResult, links: Map<string, string
   const error = months.length > 120 ? "O limite é de 120 registros. Divida o extrato por mês."
     : months.some(row => Object.values(row).some(v => typeof v === "number" && (!Number.isSafeInteger(v) || v < 0)))
       ? "Há totais negativos ou fora do limite. Revise os ajustes por mês e imóvel antes de salvar." : ""
-  return { payload: { source: "AIRBNB_CSV" as const, months }, groups, error }
+  return { payload: { source, months }, groups, error }
 }

@@ -46,6 +46,14 @@
         "limit": 10,
         "period": 60
       }
+    },
+    {
+      "name": "QUIZ_RATE_LIMITER",
+      "namespace_id": "1002",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
     }
   ],
   "triggers": {

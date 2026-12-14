@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { parseBookingCsv } from "./parsers/booking-csv"
 import { expect, it } from "vitest"
 import { buildImport, expensesFor } from "./csv-import"
 import { closeMonth } from "./fiscal-adapters"
@@ -22,4 +24,15 @@ it("agrupa por vínculo sem enviar nomes, hóspedes ou despesas em duplicidade",
   links.delete("Studio")
   expect(buildImport(parsed, links, draft).payload.months).toHaveLength(2)
   expect(buildImport(parsed, new Map(), {}).payload.months).toHaveLength(1)
+})
+
+it("mantém a origem Booking no envio dos totais mensais e omite os dados das reservas", () => {
+  const csv = readFileSync(new URL("./parsers/__fixtures__/booking-ptbr.csv", import.meta.url), "utf8")
+  const { payload } = buildImport(parseBookingCsv(csv), new Map(), {}, "BOOKING_CSV")
+  expect(payload.source).toBe("BOOKING_CSV")
+  expect(payload.months).toMatchObject([
+    { yearMonth: "2027-01", grossRentCents: 250000 },
+    { yearMonth: "2027-02", grossRentCents: 1380000, staysOver90d: 1 },
+  ])
+  expect(JSON.stringify(payload)).not.toMatch(/4100293841|Copacabana/)
 })

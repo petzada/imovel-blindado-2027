@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
-import { BookOpen, Building2, Calculator, CalendarDays, ChartPie, FileUp, House, LogOut, Menu, UserRound, Users } from "lucide-react"
+import { BookOpen, Building2, Calculator, CalendarDays, ChartPie, FileUp, House, LogOut, Menu, Scale, UserRound, Users } from "lucide-react"
 import { getMe } from "@/lib/api/me"
 import { authClient } from "@/lib/auth-client"
 import { useResource } from "@/hooks/useResource"
@@ -16,6 +16,7 @@ export const sections = [
   { path: "90-91", label: "90 × 91 dias", icon: CalendarDays },
   { path: "conjuges", label: "Cônjuges", icon: Users },
   { path: "markup", label: "Preço da diária", icon: Calculator },
+  { path: "art-487", label: "Art. 487", icon: Scale },
   { path: "csv", label: "Importar CSV", icon: FileUp },
   { path: "guia", label: "Guia", icon: BookOpen },
   { path: "conta", label: "Minha conta", icon: UserRound },

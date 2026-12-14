@@ -44,9 +44,10 @@ function readAttribution() {
   return attribution(url, cookies)
 }
 
-function captureVisit() {
+export function captureVisit() {
   const tracking = readAttribution()
   const entries = [["ib_utm", JSON.stringify(tracking.utm)], ["_fbc", tracking.fbc], ["ib_gclid", tracking.gclid]]
+  if (!tracking.fbp) entries.push(["_fbp", "fb.1." + Date.now() + "." + Math.floor(Math.random() * 2147483647)])
   for (const [key, value] of entries) {
     if (!value || value === "{}") continue
     try {

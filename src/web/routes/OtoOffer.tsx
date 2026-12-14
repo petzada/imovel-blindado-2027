@@ -9,7 +9,7 @@ export default function OtoOffer() {
     <ol className="list-decimal space-y-3 pl-5">
       <li><strong>Imóveis ilimitados + Curva 2027 → 2033</strong> (veja o ano exato em que a Holding passa a valer a pena — ou deixa de valer).</li>
       <li><strong>Motor Completo da Lei 15.270/2025 + ITBI:</strong> calcula IRRF 10% sobre dividendos &gt; R$ 50k/mês, IRPFM &gt; R$ 600k/ano, créditos CBS e payback real do ITBI em meses.</li>
-      <li><strong>Importador CSV do Airbnb em 1 Clique</strong> (+ Booking em atualização automática): suba o extrato mensal e veja o <strong>Termômetro de Gatilho + IPCA oficial do Banco Central</strong> e o resumo pronto do <strong>Carnê-Leão (DARF 0190)</strong> em 30 segundos.</li>
+      <li><strong>Importador CSV do Airbnb e da Booking.com</strong>: suba o extrato mensal e veja o <strong>Termômetro de Gatilho + IPCA oficial do Banco Central</strong> e o resumo pronto do <strong>Carnê-Leão (DARF 0190)</strong> em 30 segundos.</li>
       <li><strong>Otimizador de Divisão entre Cônjuges (Copropriedade 50/50 Art. 263 §3º + Titularidade Individual) + Calculadora de Markup de Diária</strong> (quanto ajustar sua diária para proteger seu lucro líquido).</li>
       <li><strong>Dossiê Executivo PDF (4 páginas) pronto para enviar ao Contador/Advogado</strong> (+ Aba Avançada Art. 487 de 3,65% inclusa na atualização da 2ª quinzena).</li>
     </ol>

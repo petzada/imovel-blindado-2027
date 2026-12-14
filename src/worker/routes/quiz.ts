@@ -659,9 +659,10 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
   const now = deps.now ?? Date.now;
 
   const quizRateLimit = createIpRateLimitMiddleware(
-    (env) => env.CHECKOUT_RATE_LIMITER,
+    (env) => env.QUIZ_RATE_LIMITER,
     "quiz",
   );
+  routes.use("/api/quiz/*", quizRateLimit);
 
   // -------------------------------------------------------------------------
   // GET /api/quiz/session
@@ -703,7 +704,7 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
   // -------------------------------------------------------------------------
   // POST /api/quiz/session
   // -------------------------------------------------------------------------
-  routes.post("/api/quiz/session", quizRateLimit, async (c) => {
+  routes.post("/api/quiz/session", async (c) => {
     let body: Record<string, unknown>;
     try {
       const parsed = await c.req.json();

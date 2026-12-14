@@ -8,6 +8,10 @@ import {
 } from "./middleware/require-auth";
 import { createBillingRoutes } from "./routes/billing";
 import {
+  type BillingManageRouteDeps,
+  createBillingManageRoutes,
+} from "./routes/billing-manage";
+import {
   type CheckoutRouteDeps,
   createCheckoutRoutes,
 } from "./routes/checkout";
@@ -20,6 +24,10 @@ import {
   createEmailUnsubscribeRoutes,
   runLifecycleCron,
 } from "./routes/cron-lifecycle";
+import {
+  createRenewalCancelRoutes,
+  runRenewalsCron,
+} from "./routes/cron-renewals";
 import { createLedgerRoutes } from "./routes/ledger";
 import { createMeRoutes } from "./routes/me";
 import { renderLpFunilA } from "./pages/lp-funil-a";
@@ -39,6 +47,7 @@ export interface CreateAppOptions {
   checkoutDeps?: CheckoutRouteDeps;
   webhookDeps?: WebhookRouteDeps;
   refundDeps?: RefundRouteDeps;
+  billingManageDeps?: BillingManageRouteDeps;
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -78,8 +87,12 @@ export function createApp(options: CreateAppOptions = {}) {
   // Mídia HLS autenticada no R2 com suporte a Range (IB-018 — exige tier >= LITE)
   app.route("/", createMediaRoutes(requireAuth, requireTier));
 
-  // Billing, assinatura e desligamento de auto-renew (IB-020 — exige auth)
+  // Billing, assinatura e desligamento de auto-renew (IB-020 / IB-025 — exige auth)
   app.route("/", createBillingRoutes(requireAuth));
+  app.route("/", createBillingManageRoutes(requireAuth, options.billingManageDeps));
+
+  // Cancelamento 1-clique de renovação via link assinado HMAC do aviso prévio 7d (IB-025)
+  app.route("/", createRenewalCancelRoutes(options.billingManageDeps));
 
   // Checkout Front/Bump + Status Pix + OTO 1-Click (IB-010 / IB-020)
   app.route("/", createCheckoutRoutes(requireAuth, options.checkoutDeps));
@@ -173,15 +186,22 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (
       );
       break;
     case "0 14 * * *":
-      // E-mails de ciclo R1 (E2/E3 abandono + E5/E6 upgrade Lite — IB-023) + renovação diária (R2)
+      // E-mails de ciclo R1 (E2/E3 abandono + E5/E6 upgrade Lite — IB-023) + renovação diária cardToken (IB-025)
       ctx.waitUntil(
-        runLifecycleCron(env)
-          .then((result) => {
+        Promise.allSettled([
+          runLifecycleCron(env).then((result) => {
             console.log("[cron] 0 14 * * * — lifecycle diário concluído", result);
-          })
-          .catch((error) => {
-            console.error("[cron] 0 14 * * * — erro no lifecycle diário", error);
-          })
+          }),
+          runRenewalsCron(env).then((result) => {
+            console.log("[cron] 0 14 * * * — renovações cardToken concluídas", result);
+          }),
+        ]).then((outcomes) => {
+          for (const outcome of outcomes) {
+            if (outcome.status === "rejected") {
+              console.error("[cron] 0 14 * * * — erro em tarefa diária", outcome.reason);
+            }
+          }
+        })
       );
       break;
     default:

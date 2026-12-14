@@ -1,11 +1,14 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, or } from "drizzle-orm";
 import { Hono } from "hono";
-import { createDb, orders, webhookEvents } from "../db";
+import { createDb, emailLogs, orders, subscriptions, webhookEvents } from "../db";
 import { hmacSha256Base64, timingSafeEqual } from "../lib/crypto";
-import type { FetchLike } from "../lib/millionsend";
+import { renderPixAutoChargeFailedEmail } from "../lib/email-templates";
+import { type FetchLike, sendEmail } from "../lib/millionsend";
 import { provisionAfterPaidOrder } from "../lib/provisioning";
 import { runInWaitUntil, sendMetaCapiEvent } from "../lib/tracking-capi";
+import { getWooviPublicKeys, verifyWooviSignature } from "../lib/woovi";
 import type { AppBindings } from "../middleware/require-auth";
+import { PIX_AUTO_PLANS, type PixAutoPlanKey } from "./checkout";
 import { applyOrderRefundEffects } from "./refunds";
 
 export interface WebhookRouteDeps {
@@ -68,6 +71,129 @@ function extractAbacateOrderRefs(payload: Record<string, unknown>): {
           : null;
 
   return { eventId, eventType, providerChargeId, orderId };
+}
+
+function resolveWooviPlanMeta(sub: {
+  planKey: string | null;
+  cycle: string;
+}): { orderKind: string; funnel: string; contentId: string } {
+  if (sub.planKey && sub.planKey in PIX_AUTO_PLANS) {
+    const cfg = PIX_AUTO_PLANS[sub.planKey as PixAutoPlanKey];
+    return {
+      orderKind: cfg.orderKind,
+      funnel: cfg.funnel,
+      contentId: cfg.contentId,
+    };
+  }
+  if (sub.cycle === "MONTHLY") {
+    return {
+      orderKind: "DOWNSELL_PRO_MONTHLY",
+      funnel: "FUNNEL_A",
+      contentId: "pro_monthly",
+    };
+  }
+  if (sub.cycle === "SEMIANNUALLY") {
+    return {
+      orderKind: "DOWNSELL_PRO_SEMI",
+      funnel: "FUNNEL_A",
+      contentId: "pro_semi",
+    };
+  }
+  return {
+    orderKind: "OTO_PRO_ANNUAL",
+    funnel: "FUNNEL_A",
+    contentId: "pro_annual",
+  };
+}
+
+function resolveWooviPlanLabel(sub: {
+  planKey: string | null;
+  cycle: string;
+}): string {
+  if (sub.planKey && sub.planKey in PIX_AUTO_PLANS) {
+    return PIX_AUTO_PLANS[sub.planKey as PixAutoPlanKey].description;
+  }
+  if (sub.cycle === "MONTHLY") return "ImóvelBlindado 2027 — SaaS Pro Mensal";
+  if (sub.cycle === "SEMIANNUALLY") return "ImóvelBlindado 2027 — SaaS Pro Semestral";
+  return "ImóvelBlindado 2027 — SaaS Pro Anual";
+}
+
+function pickNonEmptyString(...values: unknown[]): string | null {
+  for (const val of values) {
+    if (typeof val === "string" && val.trim()) {
+      return val.trim();
+    }
+  }
+  return null;
+}
+
+function extractWooviWebhookRefs(payload: Record<string, unknown>): {
+  eventId: string;
+  eventType: string;
+  subscriptionCorrelationId: string | null;
+  providerSubId: string | null;
+  chargeId: string | null;
+} {
+  const eventType = (
+    pickNonEmptyString(payload.event, payload.type) ?? ""
+  ).toUpperCase();
+
+  const subscriptionObj =
+    payload.subscription &&
+    typeof payload.subscription === "object" &&
+    !Array.isArray(payload.subscription)
+      ? (payload.subscription as Record<string, unknown>)
+      : {};
+  const chargeObj =
+    payload.charge &&
+    typeof payload.charge === "object" &&
+    !Array.isArray(payload.charge)
+      ? (payload.charge as Record<string, unknown>)
+      : {};
+  const pixObj =
+    payload.pix &&
+    typeof payload.pix === "object" &&
+    !Array.isArray(payload.pix)
+      ? (payload.pix as Record<string, unknown>)
+      : {};
+
+  const subscriptionCorrelationId = pickNonEmptyString(
+    subscriptionObj.correlationID,
+    payload.subscriptionCorrelationID,
+    chargeObj.subscriptionCorrelationID,
+    payload.correlationID,
+  );
+  const providerSubId = pickNonEmptyString(
+    subscriptionObj.globalID,
+    subscriptionObj.id,
+    chargeObj.subscriptionID,
+    chargeObj.subscriptionId,
+    payload.subscriptionId,
+  );
+  const chargeId = pickNonEmptyString(
+    chargeObj.transactionID,
+    chargeObj.globalID,
+    chargeObj.identifier,
+    chargeObj.correlationID,
+    pixObj.transactionID,
+    pixObj.endToEndId,
+    payload.transactionID,
+  );
+
+  const explicitEventId = pickNonEmptyString(payload.eventId, payload.id);
+  const eventId =
+    explicitEventId ||
+    (eventType && (chargeId || providerSubId || subscriptionCorrelationId)
+      ? `${eventType}:${chargeId ?? providerSubId ?? subscriptionCorrelationId}`
+      : "");
+
+  return {
+    eventId,
+    eventType,
+    subscriptionCorrelationId,
+    providerSubId,
+    chargeId,
+  };
 }
 
 export function createWebhookRoutes(deps: WebhookRouteDeps = {}) {
@@ -272,6 +398,431 @@ export function createWebhookRoutes(deps: WebhookRouteDeps = {}) {
           eventId,
           eventType,
           orderId: order.id,
+        });
+      }
+
+      return c.json({
+        ok: true,
+        processed: false,
+        reason: "unhandled_event_type",
+        eventId,
+        eventType,
+      });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // POST /api/webhooks/woovi (IB-024 — RSA-SHA256 + PAYMENT_ON_APPROVAL)
+  // -------------------------------------------------------------------------
+  routes.post("/api/webhooks/woovi", async (c) => {
+    // IMPORTANTE (Doc 02 §3.3): ler SEMPRE rawBody antes de qualquer JSON.parse!
+    const rawBody = await c.req.text();
+    const signature = c.req.header("x-webhook-signature")?.trim() ?? "";
+
+    if (!signature) {
+      return c.json({ code: "INVALID_WEBHOOK_SIGNATURE" }, 401);
+    }
+
+    const db = createDb(c.env.DB);
+    let publicKeys: string[];
+    try {
+      publicKeys = await getWooviPublicKeys(c.env, db, { fetchImpl, now });
+    } catch (error) {
+      console.error(
+        "[webhooks:woovi] falha ao obter chaves públicas RSA",
+        error instanceof Error ? error.message : String(error),
+      );
+      return c.json({ code: "WEBHOOK_KEYS_UNAVAILABLE" }, 503);
+    }
+
+    const signatureValid = await verifyWooviSignature(
+      rawBody,
+      signature,
+      publicKeys,
+    );
+    if (!signatureValid) {
+      return c.json({ code: "INVALID_WEBHOOK_SIGNATURE" }, 401);
+    }
+
+    let payload: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return c.json({ code: "INVALID_PAYLOAD" }, 400);
+      }
+      payload = parsed as Record<string, unknown>;
+    } catch {
+      return c.json({ code: "INVALID_PAYLOAD" }, 400);
+    }
+
+    const {
+      eventId,
+      eventType,
+      subscriptionCorrelationId,
+      providerSubId,
+      chargeId,
+    } = extractWooviWebhookRefs(payload);
+
+    if (!eventId || !eventType) {
+      return c.json({ code: "INVALID_PAYLOAD" }, 400);
+    }
+
+    const nowMs = now();
+
+    // Idempotência via PK (provider='WOOVI', event_id) em webhook_events
+    try {
+      await db.insert(webhookEvents).values({
+        provider: "WOOVI",
+        eventId,
+        eventType,
+        payloadJson: rawBody,
+        processedAt: nowMs,
+      });
+    } catch (insertError) {
+      // Só é duplicata se o evento já estiver registrado; erro de banco => 500
+      // (a Woovi reenvia) em vez de "engolir" o evento como duplicado.
+      const already = (
+        await db
+          .select({ eventId: webhookEvents.eventId })
+          .from(webhookEvents)
+          .where(
+            and(
+              eq(webhookEvents.provider, "WOOVI"),
+              eq(webhookEvents.eventId, eventId),
+            ),
+          )
+          .limit(1)
+      )[0];
+      if (already) {
+        return c.json({ ok: true, duplicate: true }, 200);
+      }
+      console.error(
+        "[webhooks:woovi] falha ao registrar evento (dedup)",
+        insertError instanceof Error ? insertError.message : String(insertError),
+      );
+      return c.json({ code: "PROCESSING_FAILED" }, 500);
+    }
+
+    try {
+      return await processWooviEvent();
+    } catch (error) {
+      await db
+        .delete(webhookEvents)
+        .where(
+          and(
+            eq(webhookEvents.provider, "WOOVI"),
+            eq(webhookEvents.eventId, eventId),
+          ),
+        );
+      console.error(
+        "[webhooks:woovi] falha ao processar evento",
+        JSON.stringify({
+          eventId,
+          eventType,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return c.json({ code: "PROCESSING_FAILED" }, 500);
+    }
+
+    async function processWooviEvent() {
+      const conditions = [];
+      if (subscriptionCorrelationId) {
+        conditions.push(eq(subscriptions.id, subscriptionCorrelationId));
+        conditions.push(eq(subscriptions.providerSubId, subscriptionCorrelationId));
+      }
+      if (providerSubId) {
+        conditions.push(eq(subscriptions.providerSubId, providerSubId));
+      }
+
+      if (conditions.length === 0) {
+        return c.json({
+          ok: true,
+          processed: false,
+          reason: "subscription_reference_missing",
+          eventId,
+          eventType,
+        });
+      }
+
+      const sub = (
+        await db
+          .select()
+          .from(subscriptions)
+          .where(conditions.length === 1 ? conditions[0]! : or(...conditions))
+          .limit(1)
+      )[0];
+
+      if (!sub) {
+        return c.json({
+          ok: true,
+          processed: false,
+          reason: "subscription_not_found",
+          eventId,
+          eventType,
+        });
+      }
+
+      // 1) Cobrança efetivamente paga (estende pro_expires_at via pedido PAID)
+      if (
+        eventType === "PIX_AUTOMATIC_COBR_COMPLETED" ||
+        eventType === "OPENPIX:CHARGE_COMPLETED"
+      ) {
+        const effectiveChargeId = chargeId ?? eventId;
+        const providerChargeId = `woovi:${effectiveChargeId}`;
+        const orderIdempotencyKey = `woovi_charge:${effectiveChargeId}`;
+
+        const existingOrder = (
+          await db
+            .select()
+            .from(orders)
+            .where(eq(orders.providerChargeId, providerChargeId))
+            .limit(1)
+        )[0];
+
+        let orderId: string;
+        let trackingEventId: string;
+        let orderCreated = false;
+        const planMeta = resolveWooviPlanMeta(sub);
+
+        if (existingOrder) {
+          orderId = existingOrder.id;
+          trackingEventId = existingOrder.trackingEventId;
+        } else {
+          orderId = crypto.randomUUID();
+          const isFirstCharge = sub.currentPeriodEnd === 0;
+          trackingEventId =
+            isFirstCharge && sub.trackingEventId
+              ? sub.trackingEventId
+              : crypto.randomUUID();
+
+          await db.insert(orders).values({
+            id: orderId,
+            userId: sub.userId,
+            quizSessionId: null,
+            funnel: planMeta.funnel,
+            orderKind: planMeta.orderKind,
+            provider: "WOOVI",
+            providerChargeId,
+            paymentMethod: "PIX_AUTO",
+            installments: 1,
+            amountCents: sub.amountCents,
+            status: "PAID",
+            refundStatus: "NONE",
+            refundedAt: null,
+            trackingEventId,
+            idempotencyKey: orderIdempotencyKey,
+            customerName: sub.customerName,
+            customerEmail: sub.customerEmail,
+            customerPhone: sub.customerPhone,
+            utmSource: sub.utmSource,
+            utmMedium: sub.utmMedium,
+            utmCampaign: sub.utmCampaign,
+            utmContent: sub.utmContent,
+            utmTerm: sub.utmTerm,
+            fbp: sub.fbp,
+            fbc: sub.fbc,
+            gclid: sub.gclid,
+            clientIpAddress: sub.clientIpAddress,
+            clientUserAgent: sub.clientUserAgent,
+            eventSourceUrl: sub.eventSourceUrl,
+            createdAt: nowMs,
+            paidAt: nowMs,
+          });
+          orderCreated = true;
+        }
+
+        const provisioned = await provisionAfterPaidOrder(db, c.env, orderId, {
+          now,
+        });
+
+        await db
+          .update(subscriptions)
+          .set({
+            userId: provisioned.userId,
+            currentPeriodEnd: provisioned.proExpiresAt ?? sub.currentPeriodEnd,
+            renewalAttempts: 0,
+            nextRetryAt: null,
+            // Se estava PAST_DUE e auto_renew ativo, restaura ACTIVE.
+            // Não liga auto_renew aqui — isso pertence exclusivamente a PIX_AUTOMATIC_APPROVED.
+            ...(sub.status === "PAST_DUE" && sub.autoRenew === 1
+              ? { status: "ACTIVE" }
+              : {}),
+            updatedAt: nowMs,
+          })
+          .where(eq(subscriptions.id, sub.id));
+
+        if (orderCreated) {
+          runInWaitUntil(
+            c,
+            sendMetaCapiEvent(
+              c.env,
+              {
+                eventName: "Purchase",
+                eventId: trackingEventId,
+                eventSourceUrl: sub.eventSourceUrl,
+                userData: {
+                  email: sub.customerEmail ?? provisioned.email,
+                  phone: sub.customerPhone,
+                  name: sub.customerName,
+                  clientIpAddress: sub.clientIpAddress,
+                  clientUserAgent: sub.clientUserAgent,
+                  fbp: sub.fbp,
+                  fbc: sub.fbc,
+                },
+                customData: {
+                  currency: "BRL",
+                  value: sub.amountCents / 100,
+                  contentIds: [planMeta.contentId],
+                },
+              },
+              fetchImpl,
+            ),
+          );
+        }
+
+        return c.json({
+          ok: true,
+          processed: true,
+          eventId,
+          eventType,
+          subscriptionId: sub.id,
+          orderId,
+          proExpiresAt: provisioned.proExpiresAt,
+        });
+      }
+
+      // 2) Mandato de Pix Automático aprovado -> ativa renovação automática
+      if (
+        eventType === "PIX_AUTOMATIC_APPROVED" ||
+        eventType === "OPENPIX:SUBSCRIPTION_AUTHORIZED"
+      ) {
+        await db
+          .update(subscriptions)
+          .set({
+            autoRenew: 1,
+            status: "ACTIVE",
+            updatedAt: nowMs,
+          })
+          .where(eq(subscriptions.id, sub.id));
+
+        return c.json({
+          ok: true,
+          processed: true,
+          eventId,
+          eventType,
+          subscriptionId: sub.id,
+        });
+      }
+
+      // 3) Mandato rejeitado ou cancelado -> desliga auto_renew SEM revogar período já pago
+      if (
+        eventType === "PIX_AUTOMATIC_REJECTED" ||
+        eventType === "PIX_AUTOMATIC_CANCELLED" ||
+        eventType === "OPENPIX:SUBSCRIPTION_CANCELLED"
+      ) {
+        const nextStatus =
+          eventType === "PIX_AUTOMATIC_REJECTED" ? "REJECTED" : "CANCELLED";
+        await db
+          .update(subscriptions)
+          .set({
+            autoRenew: 0,
+            status: nextStatus,
+            nextRetryAt: null,
+            updatedAt: nowMs,
+          })
+          .where(eq(subscriptions.id, sub.id));
+
+        return c.json({
+          ok: true,
+          processed: true,
+          eventId,
+          eventType,
+          subscriptionId: sub.id,
+        });
+      }
+
+      // 4) Falha na cobrança recorrente -> PAST_DUE sem revogar período já pago
+      if (eventType === "PIX_AUTOMATIC_COBR_REJECTED") {
+        // Mandato já encerrado/recusado: não "ressuscita" a assinatura como PAST_DUE.
+        if (
+          sub.status === "CANCELLED" ||
+          sub.status === "REJECTED" ||
+          sub.status === "EXPIRED"
+        ) {
+          return c.json({
+            ok: true,
+            processed: false,
+            reason: "subscription_not_active",
+            eventId,
+            eventType,
+            subscriptionId: sub.id,
+          });
+        }
+
+        await db
+          .update(subscriptions)
+          .set({
+            status: "PAST_DUE",
+            updatedAt: nowMs,
+          })
+          .where(eq(subscriptions.id, sub.id));
+
+        // Doc 02 §3.3: grace period de 5 dias + e-mail de regularização (dedup por cobrança)
+        const recipient = sub.customerEmail?.trim();
+        if (recipient) {
+          const templateKey = `PIX_AUTO_COBR_REJECTED:${sub.id}:${chargeId ?? eventId}`;
+          let claimedEmail = false;
+          try {
+            await db.insert(emailLogs).values({
+              recipientKey: sub.userId ?? recipient,
+              templateKey,
+              millionsendId: null,
+              sentAt: nowMs,
+            });
+            claimedEmail = true;
+          } catch {
+            claimedEmail = false;
+          }
+          if (claimedEmail) {
+            const baseUrl = (
+              c.env.BETTER_AUTH_URL?.trim() || "http://localhost:8787"
+            ).replace(/\/$/, "");
+            const rendered = renderPixAutoChargeFailedEmail({
+              recipientName: sub.customerName,
+              planLabel: resolveWooviPlanLabel(sub),
+              amountCents: sub.amountCents,
+              gracePeriodDays: 5,
+              billingUrl: `${baseUrl}/app/conta`,
+            });
+            runInWaitUntil(
+              c,
+              sendEmail(
+                c.env,
+                {
+                  to: recipient,
+                  subject: rendered.subject,
+                  html: rendered.html,
+                  text: rendered.text,
+                  idempotencyKey: templateKey,
+                },
+                fetchImpl,
+              ).catch((error) => {
+                console.error(
+                  "[webhooks:woovi] falha ao enviar e-mail de regularização",
+                  error instanceof Error ? error.message : String(error),
+                );
+              }),
+            );
+          }
+        }
+
+        return c.json({
+          ok: true,
+          processed: true,
+          eventId,
+          eventType,
+          subscriptionId: sub.id,
         });
       }
 

@@ -7,6 +7,7 @@ export interface Env {
   MEDIA_BUCKET: R2Bucket;
   ASSETS: Fetcher;
   CHECKOUT_RATE_LIMITER?: RateLimitBinding;
+  QUIZ_RATE_LIMITER?: RateLimitBinding;
 
   ENVIRONMENT?: string;
   BETTER_AUTH_SECRET?: string;
@@ -25,6 +26,8 @@ export interface Env {
   META_CAPI_TOKEN?: string;
   ADMIN_API_SECRET?: string;
   WOOVI_APP_ID?: string;
+  /** Apenas dev/test local: SPKI PEM usada quando WOOVI_APP_ID está vazia. Ignorada em produção. */
+  WOOVI_WEBHOOK_PUBLIC_KEY?: string;
   GOOGLE_ADS_CUSTOMER_ID?: string;
   GOOGLE_ADS_CONVERSION_ACTION?: string;
   GOOGLE_ADS_DEVELOPER_TOKEN?: string;

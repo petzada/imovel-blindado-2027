@@ -16,10 +16,12 @@ export function planDurationMonths(orderKind: string): number | null {
   switch (orderKind) {
     case "OTO_PRO_ANNUAL":
     case "SAAS_DIRECT":
+    case "SAAS_ANNUAL":
       return 12;
     case "DOWNSELL_PRO_SEMI":
       return 6;
     case "DOWNSELL_PRO_MONTHLY":
+    case "SAAS_MONTHLY":
       return 1;
     default:
       return null;

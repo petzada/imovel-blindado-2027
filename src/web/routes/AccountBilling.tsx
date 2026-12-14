@@ -34,10 +34,10 @@ export default function AccountBilling() {
   const period = subscription && plans[subscription.plan]?.label
   const plan = isProActive ? "Pro " + (period ?? "") : tier === "FREE" ? "Grátis" : tier === "LITE" ? "Lite vitalício" : "Pro expirado"
 
-  async function cancel() {
+  async function cancel(subscriptionId: string) {
     setRenewal("busy")
     try {
-      const { subscription } = await stopRenewal()
+      const { subscription } = await stopRenewal(subscriptionId)
       if (!subscription || subscription.autoRenew !== false) throw new Error()
       billing.setData(current => current && { ...current, subscription })
       setRenewal("done")
@@ -71,10 +71,11 @@ export default function AccountBilling() {
         {isProActive && <p>Acesso garantido {access}.</p>}
         {!isProActive && <Button variant="pro" onClick={() => setParams({ upgrade: "PROJECTION_2033" })}>Conhecer o plano Pro</Button>}
         {subscription && <div className="space-y-2 border-t pt-3">
+          {subscription.provider === "WOOVI" && <p>Pix Automático</p>}
           {subscription.autoRenew ? <>
             <p>Renovação automática ativa{subscription.currentPeriodEnd ? " para " + date(subscription.currentPeriodEnd) : ""}.</p>
             <p className="text-sm">Ao cancelar, você evita a próxima cobrança e mantém o acesso {access}.</p>
-            <Button variant="outline" loading={renewal === "busy"} onClick={cancel}>Cancelar renovação automática</Button>
+            <Button variant="outline" loading={renewal === "busy"} onClick={() => cancel(subscription.id)}>Cancelar renovação automática</Button>
           </> : <p>Renovação automática desativada.</p>}
           {renewal === "done" && <p role="status" className="text-success">Renovação cancelada. Seu acesso continua {access}.</p>}
           {renewal === "error" && <p role="alert" className="text-danger">Não conseguimos confirmar o cancelamento. Tente novamente.</p>}

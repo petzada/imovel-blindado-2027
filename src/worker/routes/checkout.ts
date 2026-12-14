@@ -1,9 +1,10 @@
 import { and, desc, eq } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
-import { createSessionForUser, resolveAuthSecret } from "../auth";
+import { createAuth, createSessionForUser, resolveAuthSecret } from "../auth";
 import {
   createDb,
   type Database,
+  entitlements,
   orders,
   paymentMethods,
   quizSessions,
@@ -26,12 +27,63 @@ import type { FetchLike } from "../lib/millionsend";
 import { provisionAfterPaidOrder } from "../lib/provisioning";
 import { runInWaitUntil, sendMetaCapiEvent } from "../lib/tracking-capi";
 import { verifyTurnstileToken } from "../lib/turnstile";
+import {
+  createWooviClient,
+  type WooviClient,
+  type WooviFrequency,
+} from "../lib/woovi";
 import { createIpRateLimitMiddleware } from "../middleware/rate-limit";
 import type { AppBindings } from "../middleware/require-auth";
 
 export const FRONT_PRICE_CENTS = 9700; // R$ 97,00
 export const BUMP_PRICE_CENTS = 4700; // R$ 47,00
 export const ORDER_OWNERSHIP_COOKIE = "ib_order";
+export const SUBSCRIPTION_OWNERSHIP_COOKIE = "ib_sub";
+
+export const PIX_AUTO_PLANS = {
+  PRO_ANNUAL_297: {
+    amountCents: 29700,
+    orderKind: "OTO_PRO_ANNUAL",
+    cycle: "ANNUALLY" as WooviFrequency,
+    funnel: "FUNNEL_A",
+    contentId: "pro_annual",
+    description: "ImóvelBlindado 2027 — SaaS Pro Anual",
+  },
+  PRO_SEMI_197: {
+    amountCents: 19700,
+    orderKind: "DOWNSELL_PRO_SEMI",
+    cycle: "SEMIANNUALLY" as WooviFrequency,
+    funnel: "FUNNEL_A",
+    contentId: "pro_semi",
+    description: "ImóvelBlindado 2027 — SaaS Pro Semestral",
+  },
+  PRO_MONTHLY_39: {
+    amountCents: 3900,
+    orderKind: "DOWNSELL_PRO_MONTHLY",
+    cycle: "MONTHLY" as WooviFrequency,
+    funnel: "FUNNEL_A",
+    contentId: "pro_monthly",
+    description: "ImóvelBlindado 2027 — SaaS Pro Mensal",
+  },
+  SAAS_ANNUAL_397: {
+    amountCents: 39700,
+    orderKind: "SAAS_DIRECT",
+    cycle: "ANNUALLY" as WooviFrequency,
+    funnel: "FUNNEL_B",
+    contentId: "saas_annual",
+    description: "ImóvelBlindado 2027 — Plano Pro Anual",
+  },
+  SAAS_MONTHLY_49: {
+    amountCents: 4900,
+    orderKind: "SAAS_MONTHLY",
+    cycle: "MONTHLY" as WooviFrequency,
+    funnel: "FUNNEL_B",
+    contentId: "saas_monthly",
+    description: "ImóvelBlindado 2027 — Plano Pro Mensal",
+  },
+} as const;
+
+export type PixAutoPlanKey = keyof typeof PIX_AUTO_PLANS;
 
 const OTO_PLANS = {
   PRO_ANNUAL_297: {
@@ -64,6 +116,7 @@ export type OtoPlanKey = keyof typeof OTO_PLANS;
 
 export interface CheckoutRouteDeps {
   createAbacatePay?: (env: Env) => AbacatePayClient;
+  createWoovi?: (env: Env) => WooviClient;
   fetchImpl?: FetchLike;
   now?: () => number;
 }
@@ -128,6 +181,69 @@ async function verifySignedOrderCookie(
   return timingSafeEqual(providedSig, expectedSig);
 }
 
+async function buildSignedSubCookie(
+  env: Env,
+  subscriptionId: string,
+): Promise<string> {
+  const secret = resolveAuthSecret(env);
+  const sig = await hmacSha256Base64(`ib_sub:${subscriptionId}`, secret);
+  const value = encodeURIComponent(`${subscriptionId}.${sig}`);
+  const isHttps = (env.BETTER_AUTH_URL ?? "").startsWith("https://");
+  const attrs = [
+    `${SUBSCRIPTION_OWNERSHIP_COOKIE}=${value}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=86400",
+    ...(isHttps ? ["Secure"] : []),
+  ];
+  return attrs.join("; ");
+}
+
+async function verifySignedSubCookie(
+  env: Env,
+  cookieHeader: string | null,
+  expectedSubscriptionId: string,
+): Promise<boolean> {
+  const cookies = parseCookieMap(cookieHeader);
+  const raw = cookies.get(SUBSCRIPTION_OWNERSHIP_COOKIE);
+  if (!raw) return false;
+  const dotIdx = raw.indexOf(".");
+  if (dotIdx <= 0) return false;
+  const cookieSubId = raw.slice(0, dotIdx);
+  const providedSig = raw.slice(dotIdx + 1);
+  if (cookieSubId !== expectedSubscriptionId || !providedSig) return false;
+
+  const secret = resolveAuthSecret(env);
+  const expectedSig = await hmacSha256Base64(
+    `ib_sub:${expectedSubscriptionId}`,
+    secret,
+  );
+  return timingSafeEqual(providedSig, expectedSig);
+}
+
+async function resolveOptionalSessionUser(
+  env: Env,
+  headers: Headers,
+): Promise<{ id: string; email: string; name: string } | null> {
+  const cookieHeader = headers.get("cookie");
+  if (!cookieHeader) return null;
+  try {
+    const auth = createAuth(env);
+    const result = await auth.api.getSession({ headers });
+    if (result?.user?.id) {
+      return {
+        id: result.user.id,
+        email: result.user.email,
+        name: result.user.name,
+      };
+    }
+  } catch {
+    // Sessão ausente ou inválida -> segue fluxo anônimo
+  }
+  return null;
+}
+
 function getClientIp(headers: Headers): string | undefined {
   return (
     headers.get("cf-connecting-ip")?.trim() ||
@@ -167,6 +283,8 @@ export function createCheckoutRoutes(
   const makeAbacatePay =
     deps.createAbacatePay ??
     ((env: Env) => createAbacatePayClient(env, deps.fetchImpl));
+  const makeWoovi =
+    deps.createWoovi ?? ((env: Env) => createWooviClient(env, deps.fetchImpl));
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
 
@@ -904,13 +1022,19 @@ export function createCheckoutRoutes(
     }
 
     if (charge.status !== "APPROVED" && charge.status !== "PAID") {
+      const nextStatus = charge.status === "FAILED" ? "FAILED" : "PENDING";
       await db
         .update(orders)
         .set({
-          status: charge.status === "FAILED" ? "FAILED" : "PENDING",
+          status: nextStatus,
           providerChargeId: charge.id,
         })
         .where(eq(orders.id, orderId));
+
+      if (nextStatus === "PENDING") {
+        const orderCookie = await buildSignedOrderCookie(c.env, orderId);
+        c.header("Set-Cookie", orderCookie, { append: true });
+      }
 
       return c.json(
         {
@@ -1221,13 +1345,19 @@ export function createCheckoutRoutes(
     });
 
     if (charge.status !== "APPROVED" && charge.status !== "PAID") {
+      const nextStatus = charge.status === "FAILED" ? "FAILED" : "PENDING";
       await db
         .update(orders)
         .set({
-          status: charge.status === "FAILED" ? "FAILED" : "PENDING",
+          status: nextStatus,
           providerChargeId: charge.id,
         })
         .where(eq(orders.id, orderId));
+
+      if (nextStatus === "PENDING") {
+        const orderCookie = await buildSignedOrderCookie(c.env, orderId);
+        c.header("Set-Cookie", orderCookie, { append: true });
+      }
 
       return c.json(
         {
@@ -1280,6 +1410,363 @@ export function createCheckoutRoutes(
     return c.json({
       orderId,
       status: "PAID",
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // POST /api/checkout/pix-auto (IB-024 — Woovi Pix Automático; com ou sem sessão)
+  // -------------------------------------------------------------------------
+  routes.post("/api/checkout/pix-auto", async (c) => {
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await c.req.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return c.json(
+          { code: "VALIDATION_ERROR", issues: ["Corpo JSON inválido"] },
+          400,
+        );
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return c.json(
+        { code: "VALIDATION_ERROR", issues: ["JSON inválido"] },
+        400,
+      );
+    }
+
+    const clientIp = getClientIp(c.req.raw.headers);
+    const userAgent = c.req.header("user-agent") ?? undefined;
+    const turnstileToken =
+      typeof body.turnstileToken === "string"
+        ? body.turnstileToken
+        : c.req.header("cf-turnstile-response");
+
+    const turnstile = await verifyTurnstileToken(
+      turnstileToken,
+      clientIp,
+      c.env.TURNSTILE_SECRET_KEY,
+      c.env,
+      fetchImpl,
+    );
+    if (!turnstile.ok) {
+      return c.json(
+        {
+          code: "TURNSTILE_FAILED",
+          errorCodes: turnstile.errorCodes ?? ["verification-failed"],
+        },
+        400,
+      );
+    }
+
+    const issues: string[] = [];
+    const planKey = body.plan as PixAutoPlanKey;
+    if (typeof planKey !== "string" || !(planKey in PIX_AUTO_PLANS)) {
+      issues.push(
+        "plan deve ser PRO_ANNUAL_297, PRO_SEMI_197, PRO_MONTHLY_39, SAAS_ANNUAL_397 ou SAAS_MONTHLY_49",
+      );
+    }
+
+    const customerRaw = body.customer as Record<string, unknown> | undefined;
+    const customerName =
+      typeof customerRaw?.name === "string" ? customerRaw.name.trim() : "";
+    const customerEmail =
+      typeof customerRaw?.email === "string"
+        ? customerRaw.email.trim().toLowerCase()
+        : "";
+    const customerTaxId =
+      typeof customerRaw?.taxId === "string"
+        ? customerRaw.taxId.replace(/\D/g, "")
+        : "";
+    const customerPhone =
+      typeof customerRaw?.phone === "string"
+        ? customerRaw.phone.replace(/\D/g, "")
+        : "";
+
+    if (!customerName) issues.push("customer.name é obrigatório");
+    if (!customerEmail || !customerEmail.includes("@")) {
+      issues.push("customer.email inválido");
+    }
+    if (customerTaxId.length !== 11 && customerTaxId.length !== 14) {
+      issues.push("customer.taxId deve ser um CPF (11 dígitos) ou CNPJ (14 dígitos)");
+    }
+    if (customerPhone.length < 10 || customerPhone.length > 13) {
+      issues.push("customer.phone inválido");
+    }
+
+    const addressRaw = body.address as Record<string, unknown> | undefined;
+    const zipcode =
+      typeof addressRaw?.zipcode === "string"
+        ? addressRaw.zipcode.replace(/\D/g, "")
+        : "";
+    const street =
+      typeof addressRaw?.street === "string" ? addressRaw.street.trim() : "";
+    const number =
+      typeof addressRaw?.number === "string" ? addressRaw.number.trim() : "";
+    const complement =
+      typeof addressRaw?.complement === "string" && addressRaw.complement.trim()
+        ? addressRaw.complement.trim()
+        : undefined;
+    const neighborhood =
+      typeof addressRaw?.neighborhood === "string"
+        ? addressRaw.neighborhood.trim()
+        : "";
+    const city =
+      typeof addressRaw?.city === "string" ? addressRaw.city.trim() : "";
+    const state =
+      typeof addressRaw?.state === "string"
+        ? addressRaw.state.trim().toUpperCase()
+        : "";
+
+    if (zipcode.length !== 8) issues.push("address.zipcode deve ter 8 dígitos");
+    if (!street) issues.push("address.street é obrigatório");
+    if (!number) issues.push("address.number é obrigatório");
+    if (!neighborhood) issues.push("address.neighborhood é obrigatório");
+    if (!city) issues.push("address.city é obrigatório");
+    if (!/^[A-Z]{2}$/.test(state)) {
+      issues.push("address.state deve ser UF de 2 letras");
+    }
+
+    if (issues.length > 0) {
+      return c.json({ code: "VALIDATION_ERROR", issues }, 400);
+    }
+
+    const db = createDb(c.env.DB);
+    const nowMs = now();
+    const sessionUser = await resolveOptionalSessionUser(
+      c.env,
+      c.req.raw.headers,
+    );
+
+    const idempotencyKey =
+      c.req.header("idempotency-key")?.trim() ||
+      (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) ||
+      crypto.randomUUID();
+
+    const existingSub = (
+      await db
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.idempotencyKey, idempotencyKey))
+        .limit(1)
+    )[0];
+
+    if (existingSub) {
+      const ownsByCookie = await verifySignedSubCookie(
+        c.env,
+        c.req.raw.headers.get("cookie"),
+        existingSub.id,
+      );
+      const ownsBySession = Boolean(
+        sessionUser && existingSub.userId && existingSub.userId === sessionUser.id,
+      );
+      if (!ownsByCookie && !ownsBySession) {
+        return c.json({ code: "IDEMPOTENCY_KEY_CONFLICT" }, 409);
+      }
+      return c.json({
+        subscriptionId: existingSub.id,
+        status: existingSub.status,
+        brCode: existingSub.brCode ?? undefined,
+        qrCodeImageUrl: existingSub.qrCodeImageUrl ?? undefined,
+        paymentLinkUrl: existingSub.paymentLinkUrl ?? undefined,
+        trackingEventId: existingSub.trackingEventId ?? existingSub.id,
+      });
+    }
+
+    const planConfig = PIX_AUTO_PLANS[planKey];
+    const subscriptionId = crypto.randomUUID();
+    const trackingEventId = crypto.randomUUID();
+
+    const cookies = parseCookieMap(c.req.raw.headers.get("cookie"));
+    const tracking =
+      body.tracking && typeof body.tracking === "object" && !Array.isArray(body.tracking)
+        ? (body.tracking as Record<string, unknown>)
+        : {};
+    const pickStr = (...vals: unknown[]): string | null => {
+      for (const v of vals) {
+        if (typeof v === "string" && v.trim()) return v.trim();
+      }
+      return null;
+    };
+
+    const utmSource = pickStr(tracking.utmSource, tracking.utm_source);
+    const utmMedium = pickStr(tracking.utmMedium, tracking.utm_medium);
+    const utmCampaign = pickStr(tracking.utmCampaign, tracking.utm_campaign);
+    const utmContent = pickStr(tracking.utmContent, tracking.utm_content);
+    const utmTerm = pickStr(tracking.utmTerm, tracking.utm_term);
+    const fbp = pickStr(tracking.fbp, body.fbp, cookies.get("_fbp"));
+    const fbc = pickStr(tracking.fbc, body.fbc, cookies.get("_fbc"));
+    const gclid = pickStr(tracking.gclid, body.gclid);
+    const eventSourceUrl = pickStr(
+      tracking.eventSourceUrl,
+      body.eventSourceUrl,
+      c.req.header("referer"),
+    );
+
+    const woovi = makeWoovi(c.env);
+    const created = await woovi.createPixAutoSubscription({
+      correlationId: subscriptionId,
+      amountCents: planConfig.amountCents,
+      frequency: planConfig.cycle,
+      comment: planConfig.description,
+      customer: {
+        name: customerName,
+        email: customerEmail,
+        taxId: customerTaxId,
+        phone: customerPhone,
+        address: {
+          zipcode,
+          street,
+          number,
+          ...(complement ? { complement } : {}),
+          neighborhood,
+          city,
+          state,
+        },
+      },
+    });
+
+    await db.insert(subscriptions).values({
+      id: subscriptionId,
+      userId: sessionUser?.id ?? null,
+      provider: "WOOVI",
+      providerSubId: created.providerSubId,
+      paymentMethodId: null,
+      billingMethod: "WOOVI_PIX_AUTO",
+      cycle: planConfig.cycle,
+      planKey,
+      status: "PENDING_APPROVAL",
+      autoRenew: 0,
+      amountCents: planConfig.amountCents,
+      renewalNoticeSentAt: null,
+      renewalAttempts: 0,
+      nextRetryAt: null,
+      currentPeriodEnd: 0,
+      idempotencyKey,
+      trackingEventId,
+      customerName,
+      customerEmail,
+      customerPhone,
+      utmSource,
+      utmMedium,
+      utmCampaign,
+      utmContent,
+      utmTerm,
+      fbp,
+      fbc,
+      gclid,
+      clientIpAddress: clientIp ?? null,
+      clientUserAgent: userAgent ?? null,
+      eventSourceUrl,
+      brCode: created.brCode ?? null,
+      qrCodeImageUrl: created.qrCodeImageUrl ?? null,
+      paymentLinkUrl: created.paymentLinkUrl ?? null,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    });
+
+    c.header("Set-Cookie", await buildSignedSubCookie(c.env, subscriptionId), {
+      append: true,
+    });
+
+    return c.json({
+      subscriptionId,
+      status: "PENDING_APPROVAL" as const,
+      brCode: created.brCode,
+      qrCodeImageUrl: created.qrCodeImageUrl,
+      paymentLinkUrl: created.paymentLinkUrl,
+      trackingEventId,
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // GET /api/subscriptions/:id/status (IB-024 — Polling Pix Auto + Auto-login seguro)
+  // -------------------------------------------------------------------------
+  routes.get("/api/subscriptions/:id/status", async (c) => {
+    const subscriptionId = c.req.param("id");
+    const db = createDb(c.env.DB);
+    const sub = (
+      await db
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.id, subscriptionId))
+        .limit(1)
+    )[0];
+
+    if (!sub) {
+      return c.json({ code: "NOT_FOUND" }, 404);
+    }
+
+    const hasValidSubCookie = await verifySignedSubCookie(
+      c.env,
+      c.req.raw.headers.get("cookie"),
+      subscriptionId,
+    );
+    const sessionUser = hasValidSubCookie
+      ? null
+      : await resolveOptionalSessionUser(c.env, c.req.raw.headers);
+    const ownsBySession = Boolean(
+      sessionUser && sub.userId && sessionUser.id === sub.userId,
+    );
+
+    if (!hasValidSubCookie && !ownsBySession) {
+      return c.json({ code: "FORBIDDEN" }, 403);
+    }
+
+    let proExpiresAt: number | null = null;
+    if (sub.userId) {
+      const ent = (
+        await db
+          .select({ proExpiresAt: entitlements.proExpiresAt })
+          .from(entitlements)
+          .where(eq(entitlements.userId, sub.userId))
+          .limit(1)
+      )[0];
+      proExpiresAt = ent?.proExpiresAt ?? null;
+    }
+
+    const nowMs = now();
+    // `current_period_end > 0` só é gravado pelo webhook de cobrança paga desta
+    // assinatura (COBR_COMPLETED) — evita tratar um PRO pré-existente como pago.
+    const paid = sub.currentPeriodEnd > 0;
+    const isPaidActive = paid && proExpiresAt !== null && proExpiresAt > nowMs;
+
+    // Anti-takeover (mesma regra do polling Pix do front):
+    // só emite sessão automática se a conta foi CRIADA por este fluxo.
+    let autoLogin = false;
+    if (isPaidActive && sub.userId && hasValidSubCookie) {
+      const freshAccount = await orderOwnsFreshAccount(db, {
+        userId: sub.userId,
+        createdAt: sub.createdAt,
+      });
+      if (freshAccount) {
+        autoLogin = true;
+        const createdSession = await createSessionForUser(c.env, sub.userId, {
+          ipAddress: getClientIp(c.req.raw.headers),
+          userAgent: c.req.header("user-agent") ?? undefined,
+        });
+        c.header("Set-Cookie", createdSession.setCookie, { append: true });
+      }
+    }
+
+    const normalizedStatus:
+      | "PENDING_APPROVAL"
+      | "ACTIVE"
+      | "REJECTED"
+      | "CANCELLED" =
+      sub.status === "ACTIVE" ||
+      sub.status === "REJECTED" ||
+      sub.status === "CANCELLED"
+        ? sub.status
+        : sub.status === "EXPIRED"
+          ? "CANCELLED"
+          : "PENDING_APPROVAL";
+
+    return c.json({
+      subscriptionId: sub.id,
+      status: normalizedStatus,
+      paid: isPaidActive,
+      proExpiresAt,
+      autoLogin,
     });
   });
 

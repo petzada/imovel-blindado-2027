@@ -16,7 +16,7 @@ import type { Ipca, PropertyDTO } from "@/lib/api/types"
 import { fromRangeUnits, rangeUnits, simulatePortfolio, toSimulationProperty } from "@/lib/fiscal-adapters"
 import { formatBRL, formatPercent } from "@/lib/utils"
 
-type Feature = "PROJECTION_2033" | "SPOUSE_SPLIT" | "DAILY_MARKUP" | "STAY_91"
+type Feature = "ART_487" | "PROJECTION_2033" | "SPOUSE_SPLIT" | "DAILY_MARKUP" | "STAY_91"
 export function Preview({ feature, triggerFeature }: { feature: string; triggerFeature: Feature }) {
   const { refreshMe } = useAccount()
   const [open, setOpen] = useState(false)

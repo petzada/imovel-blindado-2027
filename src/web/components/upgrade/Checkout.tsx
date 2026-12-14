@@ -1,12 +1,14 @@
-import { useCallback, useRef, useState, type FormEvent } from "react"
+import { lazy, Suspense, useCallback, useRef, useState, type FormEvent } from "react"
 import { checkout, plans, type Billing, type Method, type Pix, type Plan } from "@/lib/api/billing"
 import { ApiError } from "@/lib/api/client"
 import { Button } from "../ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs"
 import { CardForm, type Tokenize } from "./CardForm"
 import { PixPayment } from "./PixPayment"
-import { devToken } from "@/lib/turnstile"
 import { Verification } from "./Verification"
+import { devToken } from "@/lib/turnstile"
+
+const PixAutoCheckout = lazy(() => import("../PixAutoCheckout").then(module => ({ default: module.PixAutoCheckout })))
 
 type Props = {
   savedCard: Billing["savedCard"]
@@ -19,6 +21,7 @@ type Props = {
 export function Checkout({ savedCard, kit, paid, busy, setBusy }: Props) {
   const [plan, selectPlan] = useState<Plan>("PRO_ANNUAL_297")
   const [method, selectMethod] = useState<Method>(savedCard ? "SAVED_CARD" : "PIX")
+  const [automatic, setAutomatic] = useState(false)
   const [installments, setInstallments] = useState(1)
   const [pix, setPix] = useState<Pix>()
   const [error, setError] = useState("")
@@ -79,6 +82,10 @@ export function Checkout({ savedCard, kit, paid, busy, setBusy }: Props) {
     <PixPayment pix={pix} paid={paid} reset={() => { change(); setPix(undefined) }} />
   </div>
 
+  if (automatic && plan) return <Suspense fallback={<p role="status">Carregando Pix Automático…</p>}>
+    <PixAutoCheckout plan={plan} busy={busy} setBusy={setBusy} back={() => setAutomatic(false)} />
+  </Suspense>
+
   return <form className="grid min-w-0 gap-4" onSubmit={submit}>
     {!kit && <fieldset disabled={busy}>
       <legend className="mb-2 text-sm font-semibold">Escolha o período de acesso ao Pro completo</legend>
@@ -95,6 +102,9 @@ export function Checkout({ savedCard, kit, paid, busy, setBusy }: Props) {
       </div>
       <p className="mt-2 text-sm text-muted-foreground">No anual, de <s>R$ 397</s> por R$ 297. Desconto de R$ 100.</p>
     </fieldset>}
+    {!kit && <Button variant="outline" disabled={busy} onClick={() => { setVerification(""); setAutomatic(true) }}>
+      Pix Automático (renova sozinho)
+    </Button>}
     <Tabs value={method} onValueChange={next => { change(); selectMethod(next as Method) }}>
       <TabsList aria-label="Forma de pagamento">
         {savedCard && <TabsTrigger disabled={busy} value="SAVED_CARD">Cartão salvo</TabsTrigger>}
