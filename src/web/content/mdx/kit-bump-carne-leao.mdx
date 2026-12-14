@@ -1,0 +1,46 @@
+Use uma linha por reserva e mantenha o identificador da plataforma em todos os comprovantes. Esta simulação educacional considera aluguel de pessoa física recebido de outra pessoa física.
+
+## 1. Baixe os dois lados da operação
+
+No Airbnb, procure o relatório de ganhos ou transações e exporte o CSV detalhado do período. Na Booking, consulte a área financeira e exporte o detalhamento das reservas e pagamentos. Os nomes dos menus variam conforme o tipo de conta. Escolha o arquivo com identificador da reserva, valores brutos, taxas e data do repasse.
+
+Guarde o original. Em uma cópia, crie colunas para imóvel, pagador, reserva, data de recebimento, diárias, limpeza, comissão, ajustes, depósito e comprovante. Relacione os repasses agrupados ao extrato bancário pelo identificador do pagamento.
+
+<ComparisonTable caption="Conciliação do repasse 101 · janeiro de 2027" columns={["Reserva", "Diárias", "Limpeza", "Comissão", "Líquido"]} rows={[
+  ["A", "R$ 900,00", "R$ 100,00", "R$ 30,00", "R$ 970,00"],
+  ["B", "R$ 600,00", "R$ 80,00", "R$ 20,00", "R$ 660,00"]
+]} />
+
+O depósito esperado é **R$ 1.630,00**. Para recompor o bruto, some os R$ 50,00 de comissão. Se a coluna de ganhos já incluir os R$ 180,00 de limpeza, não os adicione novamente. Investigue estornos, câmbio e diferenças de data antes de fechar o mês.
+
+## 2. Confira as provas
+
+<ComparisonTable caption="Checklist mensal do locador · classificação para revisão" columns={["Despesa", "Tratamento", "Comprovante"]} rows={[
+  ["IPTU e condomínio do locador", "Verde · conferir", "Boleto e quitação"],
+  ["Comissão de cobrança", "Verde · conferir", "Extrato e contrato"],
+  ["Água, luz, gás e internet", "Amarelo · validar", "Fatura e contrato"],
+  ["Diarista e enxoval", "Vermelho · excluir", "Controle de custos"],
+  ["Mobília e reforma", "Vermelho · excluir", "Controle de custos"]
+]} />
+
+<Callout>Verde pressupõe encargo efetivo do locador e comprovação. Amarelo exige análise antes do lançamento. Vermelho fica fora das deduções do aluguel nesta simulação. Não use o livro-caixa de atividade autônoma para compensar gastos da locação.</Callout>
+
+## 3. Passe do extrato ao Carnê-Leão Web
+
+1. Entre no e-CAC ou no portal da Receita com a conta gov.br. Procure o serviço Carnê-Leão Web e confira o ano-calendário.
+2. Em rendimentos, inclua o recebimento de aluguel. Confira a origem, o CPF do pagador, a data e o histórico da reserva. Separe os recebimentos de PJ para análise de retenção.
+3. Transcreva o bruto e somente as exclusões validadas. Se houver pagadores distintos, individualize os lançamentos.
+4. Abra o demonstrativo mensal, confira a base e gere o DARF 0190 se houver saldo devido. Salve o documento, a quitação e a memória do cálculo para o ajuste anual.
+
+<ComparisonTable caption="Exemplo de preenchimento · reserva A, comissão aceita" columns={["Campo", "Informação"]} rows={[
+  ["Histórico", "Reserva A · repasse 101"],
+  ["Valor bruto", "R$ 1.000,00"],
+  ["Valor exclusão/dedução", "R$ 30,00"],
+  ["Base conferida", "R$ 970,00"]
+]} />
+
+<LegalQuote source="Receita Federal · Carnê-Leão">
+  Confira a [lista oficial de exclusões de aluguel](https://www.gov.br/receitafederal/pt-br/assuntos/meu-imposto-de-renda/pagamento/carne-leao/rendimentos/) antes de confirmar o mês.
+</LegalQuote>
+
+<LegalDisclaimer />

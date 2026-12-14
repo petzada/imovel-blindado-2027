@@ -1,28 +1,40 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { TAX_ENGINE_VERSION } from "@tax-engine/index";
+import { lazy, Suspense } from "react"
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import { AppLayout, sections } from "@/components/AppLayout"
+import { Loading } from "@/components/RequestState"
 
-function AppPlaceholder() {
-  return (
-    <main className="min-h-screen flex items-center justify-center p-6">
-      <div className="max-w-md text-center space-y-2">
-        <h1 className="text-2xl font-semibold">ImóvelBlindado 2027</h1>
-        <p className="text-sm opacity-75">
-          Plataforma em inicialização (tax-engine v{TAX_ENGINE_VERSION}).
-        </p>
-      </div>
-    </main>
-  );
-}
+const Login = lazy(() => import("@/routes/Login"))
+const Dashboard = lazy(() => import("@/routes/Dashboard"))
+const Portfolio = lazy(() => import("@/routes/Portfolio"))
+const GuideViewer = lazy(() => import("@/routes/GuideViewer"))
+const ComingSoon = lazy(() => import("@/components/ComingSoon"))
+const simulators = new Map([
+  ["holding", lazy(() => import("@/routes/HoldingCompare"))],
+  ["90-91", lazy(() => import("@/routes/Stay91Simulator"))],
+  ["conjuges", lazy(() => import("@/routes/SpouseOptimizer"))],
+  ["markup", lazy(() => import("@/routes/MarkupCalculator"))],
+])
 
 export function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/app/*" element={<AppPlaceholder />} />
-        <Route path="*" element={<Navigate to="/app" replace />} />
-      </Routes>
+      <Suspense fallback={<Loading />}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/app" element={<AppLayout />}>
+            <Route index element={<Dashboard />} />
+            <Route path="imoveis" element={<Portfolio />} />
+            <Route path="guia/:slug?" element={<GuideViewer />} />
+            {sections.filter(section => section.path !== "guia").map(({ path, label }) => {
+              const Simulator = simulators.get(path)
+              return <Route key={path} path={path} element={Simulator ? <Simulator /> : <ComingSoon title={label} />} />
+            })}
+          </Route>
+          <Route path="*" element={<Navigate to="/app" replace />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
-  );
+  )
 }
 
-export default App;
+export default App

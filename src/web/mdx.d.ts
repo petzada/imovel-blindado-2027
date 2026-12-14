@@ -1,10 +1,11 @@
 declare module "*.mdx" {
-  import type { ComponentType } from "react";
+  import type { ComponentType } from "react"
+  import type { MDXComponents } from "mdx/types"
 
   export interface MDXProps {
-    components?: Record<string, ComponentType<Record<string, unknown>>>;
+    components?: MDXComponents
   }
 
-  const MDXContent: ComponentType<MDXProps>;
-  export default MDXContent;
+  const MDXContent: ComponentType<MDXProps>
+  export default MDXContent
 }
