@@ -127,7 +127,17 @@ describe("IB-016 — Ledger /api/ledger/import + /api/ledger/summary", () => {
       .run("u-free", "Pedro Free", "pedro@exemplo.com", now, now);
     sqlite
       .prepare(
-        "INSERT INTO entitlements (user_id, tier, lite_lifetime, has_bump_kit, pro_expires_at, updated_at) VALUES ('u-lite', 'LITE', 1, 0, NULL, ?)"
+        "INSERT INTO entitlements (user_id, tier, lite_lifetime, has_bump_kit, pro_expires_at, updated_at) VALUES ('u-lite', 'PRO', 1, 0, ?, ?)"
+      )
+      .run(now + 365 * 24 * 60 * 60 * 1000, now);
+    sqlite
+      .prepare(
+        "INSERT INTO user (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
+      )
+      .run("u-only-lite", "Lia Lite", "lia@exemplo.com", now, now);
+    sqlite
+      .prepare(
+        "INSERT INTO entitlements (user_id, tier, lite_lifetime, has_bump_kit, pro_expires_at, updated_at) VALUES ('u-only-lite', 'LITE', 1, 0, NULL, ?)"
       )
       .run(now);
     sqlite
@@ -160,6 +170,26 @@ describe("IB-016 — Ledger /api/ledger/import + /api/ledger/summary", () => {
       env
     );
     expect(freeRes.status).toBe(403);
+
+    // LITE vitalício sem Pro ativo -> 403 PRO_REQUIRED (Doc 00 §3: CSV/Carnê-Leão/Termômetro são Pro)
+    const { setCookie: cookieOnlyLite } = await createSessionForUser(env, "u-only-lite");
+    const liteImport = await app.request(
+      "/api/ledger/import",
+      {
+        method: "POST",
+        headers: { cookie: cookieOnlyLite.split(";")[0]!, "content-type": "application/json" },
+        body: JSON.stringify({ source: "AIRBNB_CSV", months: [{ yearMonth: "2027-01", grossRentCents: 1 }] }),
+      },
+      env
+    );
+    expect(liteImport.status).toBe(403);
+    expect(await liteImport.json()).toEqual({ code: "PRO_REQUIRED" });
+    const liteSummary = await app.request(
+      "/api/ledger/summary?year=2027",
+      { headers: { cookie: cookieOnlyLite.split(";")[0]! } },
+      env
+    );
+    expect(liteSummary.status).toBe(403);
 
     // Validação 400
     const badRes = await app.request(

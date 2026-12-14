@@ -1,4 +1,4 @@
-import { calculatePortfolioIbsCbs, evaluatePfTrigger, roundCurrency, type PropertyIbsCbsInput } from "@tax-engine/index"
+import { calculateCarneLeao, calculatePortfolioIbsCbs, evaluatePfTrigger, roundCurrency, type PropertyIbsCbsInput } from "@tax-engine/index"
 import type { PropertyInput } from "@tax-engine/index"
 import type { PropertyDraft, PropertyDTO } from "./api/types"
 
@@ -65,4 +65,21 @@ export function simulatePortfolio(properties: PropertyDraft[], ipcaFactor: numbe
   const tax = trigger.isPfTaxpayerIbsCbs ? bases :
     calculatePortfolioIbsCbs(inputs.map(input => ({ ...input, isTaxpayer: false })))
   return { trigger, annual, tax, count: inputs.length }
+}
+
+export type MonthlyExpenses = Record<"iptu" | "condo" | "admin" | "utilities" | "cleaner" | "linen", number>
+
+export function closeMonth(month: { grossRentCents: number; cleaningFeeCents: number; platformFeeCents: number },
+  expenses: MonthlyExpenses, otherIncomeCents: number) {
+  return calculateCarneLeao({
+    monthlyRentGross: reais(month.grossRentCents),
+    monthlyCleaningFeeGross: reais(month.cleaningFeeCents),
+    monthlyPlatformOrAdminFee: reais(month.platformFeeCents + expenses.admin),
+    monthlyIptu: reais(expenses.iptu),
+    monthlyCondo: reais(expenses.condo),
+    monthlyUtilities: reais(expenses.utilities),
+    monthlyCleanerPf: reais(expenses.cleaner),
+    monthlyLinenAndSupplies: reais(expenses.linen),
+    otherMonthlyTaxableIncome: reais(otherIncomeCents),
+  })
 }

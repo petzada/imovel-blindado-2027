@@ -22,6 +22,7 @@ import {
 } from "./routes/cron-lifecycle";
 import { createLedgerRoutes } from "./routes/ledger";
 import { createMeRoutes } from "./routes/me";
+import { renderLpFunilA } from "./pages/lp-funil-a";
 import { createMediaRoutes } from "./routes/media";
 import { createPortfolioRoutes } from "./routes/portfolio";
 import { createQuizRoutes, type QuizRouteDeps } from "./routes/quiz";
@@ -71,7 +72,7 @@ export function createApp(options: CreateAppOptions = {}) {
   // CRUD de imóveis do portfólio (IB-014 — exige tier >= LITE; limite 4 no LITE)
   app.route("/", createPortfolioRoutes(requireAuth, requireTier));
 
-  // Ledger mensal / importação CSV Airbnb (IB-016 — exige tier >= LITE)
+  // Ledger mensal / importação CSV Airbnb (IB-016 — exige PRO, Doc 00 §3)
   app.route("/", createLedgerRoutes(requireAuth, requireTier));
 
   // Mídia HLS autenticada no R2 com suporte a Range (IB-018 — exige tier >= LITE)
@@ -92,6 +93,40 @@ export function createApp(options: CreateAppOptions = {}) {
   // Rotas /api/* desconhecidas não podem cair no fallback SPA (index.html com 200).
   app.all("/api/*", (c) => {
     return c.json({ ok: false, error: "not_found" }, 404);
+  });
+
+  // LP Funil A SSR (IB-021): HTML completo sem JS para SEO/GEO e anúncios.
+  app.get("/", (c) => {
+    c.header("Cache-Control", "public, max-age=300");
+    return c.html(
+      renderLpFunilA({
+        origin: new URL(c.req.url).origin,
+        metaPixelId: c.env.META_PIXEL_ID,
+      })
+    );
+  });
+
+  // Quiz (SPA) com o ID do Pixel injetado no <head>. Só dígitos passam, então
+  // não há como fechar o atributo nem injetar HTML pela variável de ambiente.
+  app.get("/quiz", async (c) => {
+    const res = await c.env.ASSETS.fetch(c.req.raw);
+    const pixelId = c.env.META_PIXEL_ID?.trim();
+    if (
+      !pixelId ||
+      !/^\d{1,32}$/.test(pixelId) ||
+      !res.headers.get("content-type")?.includes("text/html")
+    ) {
+      return res;
+    }
+    return new HTMLRewriter()
+      .on("head", {
+        element(head) {
+          head.append(`<meta name="meta-pixel-id" content="${pixelId}">`, {
+            html: true,
+          });
+        },
+      })
+      .transform(res);
   });
 
   app.all("*", (c) => {

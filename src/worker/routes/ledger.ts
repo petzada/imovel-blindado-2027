@@ -137,10 +137,13 @@ export function createLedgerRoutes(
   requireTier: (tier: "LITE" | "PRO") => MiddlewareHandler<AppBindings>
 ) {
   const routes = new Hono<AppBindings>();
-  const guard = [requireAuth, requireTier("LITE")] as const;
+  // Doc 00 §3: Importador CSV, Fechamento Carnê-Leão e Termômetro Acumulado
+  // são exclusivos do SaaS Pro (Lite = ❌). O Dashboard só exibe o acumulado
+  // para Pro ativo, então import e summary exigem PRO.
+  const guard = [requireAuth, requireTier("PRO")] as const;
 
   // -------------------------------------------------------------------------
-  // POST /api/ledger/import (requireAuth + LITE; upsert idempotente)
+  // POST /api/ledger/import (requireAuth + PRO; upsert idempotente)
   // -------------------------------------------------------------------------
   routes.post("/api/ledger/import", ...guard, async (c) => {
     let body: unknown;
@@ -282,7 +285,7 @@ export function createLedgerRoutes(
   });
 
   // -------------------------------------------------------------------------
-  // GET /api/ledger/summary?year=YYYY (requireAuth + LITE)
+  // GET /api/ledger/summary?year=YYYY (requireAuth + PRO)
   // -------------------------------------------------------------------------
   routes.get("/api/ledger/summary", ...guard, async (c) => {
     const nowMs = c.var.now ? c.var.now() : Date.now();
