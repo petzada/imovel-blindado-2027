@@ -15,6 +15,8 @@ import {
   createAbacatePayClient,
 } from "../lib/abacatepay";
 import { timingSafeEqual } from "../lib/crypto";
+import { recomputeEntitlementsForUser } from "../lib/entitlements";
+import { renderRefundConfirmationEmail } from "../lib/email-templates";
 import { type FetchLike, sendEmail } from "../lib/millionsend";
 import type { AppBindings } from "../middleware/require-auth";
 
@@ -89,29 +91,43 @@ export async function applyOrderRefundEffects(
       order.orderKind === "SAAS_DIRECT";
     const isBumpOnly = order.orderKind === "BUMP_ONLY";
 
+    // Recalcula a partir de todos os pedidos PAGOS e NÃO ESTORNADOS remanescentes
+    const recomputed = await recomputeEntitlementsForUser(
+      db,
+      order.userId,
+      nowMs
+    );
+
     if (isFrontOrder) {
-      liteLifetime = false;
+      // Estorno do Front remove lite_lifetime e has_bump_kit (se o bump veio
+      // neste pedido e não há outro pedido de bump válido), mas NÃO revoga PRO
+      // pago e não estornado.
+      liteLifetime = recomputed.liteLifetime;
       hasBumpKit =
         order.orderKind === "FRONT_PLUS_BUMP"
-          ? false
-          : existing?.hasBumpKit === 1;
-      proExpiresAt = null;
-      newTier = "FREE";
-
-      await db
-        .update(subscriptions)
-        .set({
-          autoRenew: 0,
-          status: "CANCELLED",
-          updatedAt: nowMs,
-        })
-        .where(eq(subscriptions.userId, order.userId));
+          ? recomputed.hasBumpKit
+          : recomputed.hasBumpKit || existing?.hasBumpKit === 1;
+      proExpiresAt = recomputed.proExpiresAt;
     } else if (isOtoOrder) {
-      liteLifetime = existing?.liteLifetime === 1;
-      hasBumpKit = existing?.hasBumpKit === 1;
-      proExpiresAt = null;
-      newTier = liteLifetime ? "LITE" : "FREE";
+      liteLifetime = recomputed.liteLifetime || existing?.liteLifetime === 1;
+      hasBumpKit = recomputed.hasBumpKit || existing?.hasBumpKit === 1;
+      proExpiresAt = recomputed.proExpiresAt;
+    } else if (isBumpOnly) {
+      liteLifetime = recomputed.liteLifetime || existing?.liteLifetime === 1;
+      hasBumpKit = recomputed.hasBumpKit;
+      proExpiresAt = recomputed.proExpiresAt;
+    } else {
+      liteLifetime = recomputed.liteLifetime;
+      hasBumpKit = recomputed.hasBumpKit;
+      proExpiresAt = recomputed.proExpiresAt;
+    }
 
+    const proStillActive = proExpiresAt !== null && proExpiresAt > nowMs;
+    newTier = proStillActive ? "PRO" : liteLifetime ? "LITE" : "FREE";
+
+    // Só cancela assinaturas se o usuário não tem mais PRO pago remanescente
+    // (ou se o pedido estornado era PRO e não restou período ativo).
+    if (isOtoOrder && !proStillActive) {
       await db
         .update(subscriptions)
         .set({
@@ -120,16 +136,20 @@ export async function applyOrderRefundEffects(
           updatedAt: nowMs,
         })
         .where(eq(subscriptions.userId, order.userId));
-    } else if (isBumpOnly) {
-      liteLifetime = existing?.liteLifetime === 1;
-      hasBumpKit = false;
-      proExpiresAt = existing?.proExpiresAt ?? null;
-      newTier =
-        proExpiresAt !== null && proExpiresAt > nowMs
-          ? "PRO"
-          : liteLifetime
-            ? "LITE"
-            : "FREE";
+    } else if (isOtoOrder && proStillActive && proExpiresAt !== null) {
+      // Atualiza current_period_end da assinatura ativa para refletir o recálculo
+      await db
+        .update(subscriptions)
+        .set({
+          currentPeriodEnd: proExpiresAt,
+          updatedAt: nowMs,
+        })
+        .where(
+          and(
+            eq(subscriptions.userId, order.userId),
+            eq(subscriptions.status, "ACTIVE")
+          )
+        );
     }
 
     if (existing) {
@@ -177,21 +197,18 @@ export async function applyOrderRefundEffects(
     )[0];
 
     if (!alreadySent) {
-      const valueBrl = (order.amountCents / 100).toFixed(2).replace(".", ",");
+      const rendered = renderRefundConfirmationEmail({
+        orderId: order.id,
+        amountCents: order.amountCents,
+      });
       try {
         const res = await sendEmail(
           env,
           {
             to: recipientEmail,
-            subject: "Confirmação de reembolso — ImóvelBlindado 2027",
-            html: [
-              `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;color:#0f172a">`,
-              `<h2>Reembolso processado</h2>`,
-              `<p>Confirmamos o estorno do pedido <strong>${order.id}</strong> no valor de <strong>R$ ${valueBrl}</strong> dentro da garantia de 7 dias.</p>`,
-              `<p>Seus acessos e eventuais renovações automáticas vinculadas a este pedido foram atualizados.</p>`,
-              `</div>`,
-            ].join(""),
-            text: `Confirmamos o reembolso do pedido ${order.id} no valor de R$ ${valueBrl}.`,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
             idempotencyKey: `refund:${order.id}`,
           },
           fetchImpl

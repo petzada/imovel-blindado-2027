@@ -211,7 +211,11 @@ describe("Checkout — regressões de segurança (revisão IB-010/IB-011/IB-013)
       env
     );
     const { orderId } = (await front.json()) as { orderId: string };
-    await new Promise((r) => setTimeout(r, 0));
+    // Aguarda o disparo assíncrono (waitUntil) da CAPI — setTimeout(0) era
+    // insuficiente sob carga (teste intermitente).
+    for (let i = 0; i < 50 && !capiCalls.some((u) => u.includes("graph.facebook.com")); i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
     const capiAfterFront = capiCalls.filter((u) =>
       u.includes("graph.facebook.com")
     ).length;

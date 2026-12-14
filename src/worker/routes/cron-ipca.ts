@@ -9,6 +9,12 @@ import {
   user,
 } from "../db";
 import type { Env } from "../env";
+import {
+  buildUnsubscribeUrl,
+  emailRecipientKey,
+  renderE7IpcaAlertEmail,
+  UNSUBSCRIBED_TEMPLATE_KEY,
+} from "../lib/email-templates";
 import { type FetchLike, sendEmail } from "../lib/millionsend";
 import type { AppBindings } from "../middleware/require-auth";
 
@@ -58,6 +64,7 @@ export interface IpcaRepository {
     nowMs: number
   ): Promise<ActiveProLedgerSummary[]>;
   hasEmailBeenSent(recipientKey: string, templateKey: string): Promise<boolean>;
+  isEmailUnsubscribed?(email: string): Promise<boolean>;
   recordEmailSent(
     recipientKey: string,
     templateKey: string,
@@ -69,24 +76,6 @@ export interface IpcaRepository {
 function roundTo(value: number, decimals: number): number {
   const factor = 10 ** decimals;
   return Math.round((value + Number.EPSILON) * factor) / factor;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function formatBrl(value: number): string {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
 }
 
 /**
@@ -293,6 +282,20 @@ export function createD1IpcaRepository(d1: D1Database): IpcaRepository {
       return rows.length > 0;
     },
 
+    async isEmailUnsubscribed(email) {
+      const rows = await db
+        .select({ recipientKey: emailLogs.recipientKey })
+        .from(emailLogs)
+        .where(
+          and(
+            eq(emailLogs.recipientKey, emailRecipientKey(email)),
+            eq(emailLogs.templateKey, UNSUBSCRIBED_TEMPLATE_KEY)
+          )
+        )
+        .limit(1);
+      return rows.length > 0;
+    },
+
     async recordEmailSent(recipientKey, templateKey, millionsendId, sentAt) {
       await db
         .insert(emailLogs)
@@ -394,6 +397,14 @@ export async function runIpcaCronJob(
     }
 
     const templateKey = `E7_${referenceYear}_${crossedPct}`;
+    if (
+      repo.isEmailUnsubscribed &&
+      (await repo.isEmailUnsubscribed(proUser.email))
+    ) {
+      alertsSkipped += 1;
+      continue;
+    }
+
     const alreadySent = await repo.hasEmailBeenSent(
       proUser.userId,
       templateKey
@@ -408,29 +419,39 @@ export async function runIpcaCronJob(
       1
     );
     const appUrl = `${(env.BETTER_AUTH_URL ?? "http://localhost:8787").replace(/\/$/, "")}/app`;
+    let unsubscribeUrl: string | undefined;
+    try {
+      unsubscribeUrl = await buildUnsubscribeUrl(env, proUser.email);
+    } catch {
+      unsubscribeUrl = undefined;
+    }
+    const rendered = renderE7IpcaAlertEmail({
+      recipientName: proUser.name,
+      referenceMonth: sync.latest.yearMonth,
+      referenceYear,
+      cumulativeFactor: sync.latest.cumulativeFactor,
+      pfThresholdBrl: thresholds.pfThresholdBrl,
+      pfSurgeThresholdBrl: thresholds.pfSurgeThresholdBrl,
+      annualRevenueBrl,
+      pctUsedFormatted,
+      crossedPct,
+      appUrl,
+      unsubscribeUrl,
+    });
 
     let sent: Awaited<ReturnType<typeof sendEmail>>;
     try {
       sent = await sendEmail(
-      env,
-      {
-        to: proUser.email,
-        subject: `IPCA atualizado: seu novo limite PF em ${sync.latest.yearMonth} é ${formatBrl(thresholds.pfThresholdBrl)}`,
-        html: [
-          "<div style=\"font-family:system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;color:#0f172a\">",
-          `<h2>Alerta de Gatilho PF (${crossedPct}% atingido)</h2>`,
-          `<p>Olá, ${escapeHtml(proUser.name || "anfitrião")}.</p>`,
-          `<p>O IPCA oficial (BCB SGS 433) foi atualizado até <strong>${sync.latest.yearMonth}</strong> (fator acumulado <strong>${sync.latest.cumulativeFactor}</strong>).</p>`,
-          `<p>Seu novo limite anual da Pessoa Física (Art. 251 LC 214) é <strong>${formatBrl(thresholds.pfThresholdBrl)}</strong> (estouro +20%: <strong>${formatBrl(thresholds.pfSurgeThresholdBrl)}</strong>).</p>`,
-          `<p>Sua receita acumulada registrada em ${referenceYear} atingiu <strong>${formatBrl(annualRevenueBrl)}</strong> (<strong>${pctUsedFormatted}%</strong> do teto).</p>`,
-          `<p><a href="${appUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600">Abrir Termômetro e Subir CSV do Mês</a></p>`,
-          "</div>",
-        ].join(""),
-        text: `IPCA atualizado (${sync.latest.yearMonth}): novo limite PF = ${formatBrl(thresholds.pfThresholdBrl)}. Receita acumulada em ${referenceYear}: ${formatBrl(annualRevenueBrl)} (${pctUsedFormatted}% do teto). Acesse ${appUrl}`,
-        idempotencyKey: `${proUser.userId}:${templateKey}`,
-      },
-      fetchImpl
-    );
+        env,
+        {
+          to: proUser.email,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+          idempotencyKey: `${proUser.userId}:${templateKey}`,
+        },
+        fetchImpl
+      );
     } catch (error) {
       // Falha de um destinatário não interrompe os demais; sem registro em
       // email_logs, o próximo cron tenta de novo (Idempotency-Key evita duplicar).

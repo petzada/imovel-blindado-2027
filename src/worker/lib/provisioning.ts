@@ -11,6 +11,13 @@ import {
   user,
 } from "../db";
 import type { Env } from "../env";
+import {
+  addCalendarMonths,
+  planDurationMonths,
+  recomputeEntitlementsForUser,
+} from "./entitlements";
+
+export { addCalendarMonths };
 
 export interface ProvisionResult {
   userId: string;
@@ -44,29 +51,6 @@ const VALID_OWNERSHIP_MODES = new Set([
   "INDIVIDUAL_SPOUSE",
   "JOINT_50_50",
 ]);
-
-/**
- * Soma meses calendário em UTC preservando o dia quando possível.
- */
-export function addCalendarMonths(baseMs: number, months: number): number {
-  const date = new Date(baseMs);
-  date.setUTCMonth(date.getUTCMonth() + months);
-  return date.getTime();
-}
-
-function planDurationMonths(orderKind: string): number | null {
-  switch (orderKind) {
-    case "OTO_PRO_ANNUAL":
-    case "SAAS_DIRECT":
-      return 12;
-    case "DOWNSELL_PRO_SEMI":
-      return 6;
-    case "DOWNSELL_PRO_MONTHLY":
-      return 1;
-    default:
-      return null;
-  }
-}
 
 function planCycle(orderKind: string): "ANNUALLY" | "SEMIANNUALLY" | "MONTHLY" {
   switch (orderKind) {
@@ -294,7 +278,10 @@ export async function provisionAfterPaidOrder(
       .where(eq(orders.id, order.id));
   }
 
-  // 2. Eleva entitlements (idempotente; NUNCA rebaixa PRO ativo para LITE)
+  // 2. Eleva entitlements de forma idempotente a partir dos pedidos pagos/não estornados:
+  //    - Recompra/renovação PRO usa `max(pro_expires_at_atual, paidAt) + ciclo`
+  //    - Mesmo pedido reprocessado nunca estende 2x
+  //    - Nunca rebaixa flags já concedidas manualmente no registro existente
   const existingEntitlementRows = await db
     .select()
     .from(entitlements)
@@ -302,28 +289,26 @@ export async function provisionAfterPaidOrder(
     .limit(1);
   const existing = existingEntitlementRows[0];
 
-  let liteLifetime = existing?.liteLifetime === 1 ? 1 : 0;
-  let hasBumpKit = existing?.hasBumpKit === 1 ? 1 : 0;
-  let proExpiresAt: number | null = existing?.proExpiresAt ?? null;
+  const recomputed = await recomputeEntitlementsForUser(
+    db,
+    targetUser.id,
+    nowMs,
+  );
 
-  if (
-    order.orderKind === "FRONT_LITE" ||
-    order.orderKind === "FRONT_PLUS_BUMP"
-  ) {
-    liteLifetime = 1;
-  }
-  if (
-    order.orderKind === "FRONT_PLUS_BUMP" ||
-    order.orderKind === "BUMP_ONLY"
-  ) {
-    hasBumpKit = 1;
-  }
+  const liteLifetime =
+    recomputed.liteLifetime || existing?.liteLifetime === 1 ? 1 : 0;
+  const hasBumpKit =
+    recomputed.hasBumpKit || existing?.hasBumpKit === 1 ? 1 : 0;
 
+  let proExpiresAt: number | null = recomputed.proExpiresAt;
   const proMonths = planDurationMonths(order.orderKind);
-  if (proMonths !== null) {
-    const anchorMs = order.paidAt ?? nowMs;
-    const candidateExpiry = addCalendarMonths(anchorMs, proMonths);
-    proExpiresAt = Math.max(proExpiresAt ?? 0, candidateExpiry);
+  // Preserva eventual proExpiresAt pré-existente (ex.: concedido manualmente) caso seja maior
+  if (
+    existing?.proExpiresAt !== null &&
+    existing?.proExpiresAt !== undefined &&
+    (proExpiresAt === null || existing.proExpiresAt > proExpiresAt)
+  ) {
+    proExpiresAt = existing.proExpiresAt;
   }
 
   const proActive = proExpiresAt !== null && proExpiresAt > nowMs;

@@ -6,6 +6,7 @@ import {
   type AuthMiddlewareDeps,
   createAuthMiddlewares,
 } from "./middleware/require-auth";
+import { createBillingRoutes } from "./routes/billing";
 import {
   type CheckoutRouteDeps,
   createCheckoutRoutes,
@@ -15,8 +16,15 @@ import {
   type IpcaRepository,
   runIpcaCronJob,
 } from "./routes/cron-ipca";
+import {
+  createEmailUnsubscribeRoutes,
+  runLifecycleCron,
+} from "./routes/cron-lifecycle";
+import { createLedgerRoutes } from "./routes/ledger";
 import { createMeRoutes } from "./routes/me";
+import { createMediaRoutes } from "./routes/media";
 import { createPortfolioRoutes } from "./routes/portfolio";
+import { createQuizRoutes, type QuizRouteDeps } from "./routes/quiz";
 import { createRefundRoutes, type RefundRouteDeps } from "./routes/refunds";
 import {
   createWebhookRoutes,
@@ -26,6 +34,7 @@ import {
 export interface CreateAppOptions {
   authMiddlewareDeps?: AuthMiddlewareDeps;
   getIpcaRepo?: (env: Env) => IpcaRepository;
+  quizDeps?: QuizRouteDeps;
   checkoutDeps?: CheckoutRouteDeps;
   webhookDeps?: WebhookRouteDeps;
   refundDeps?: RefundRouteDeps;
@@ -50,13 +59,28 @@ export function createApp(options: CreateAppOptions = {}) {
   // Rota pública IPCA mais recente (cache 12h)
   app.route("/", createPublicIpcaRoutes(options.getIpcaRepo));
 
+  // Quiz Funil A Web2App DR sem login (IB-021)
+  app.route("/", createQuizRoutes(options.quizDeps));
+
+  // Descadastro de e-mails de ciclo via token assinado HMAC (IB-023)
+  app.route("/", createEmailUnsubscribeRoutes());
+
   // Identidade e entitlement efetivo (IB-014)
   app.route("/", createMeRoutes(requireAuth));
 
   // CRUD de imóveis do portfólio (IB-014 — exige tier >= LITE; limite 4 no LITE)
   app.route("/", createPortfolioRoutes(requireAuth, requireTier));
 
-  // Checkout Front/Bump + Status Pix + OTO 1-Click (IB-010)
+  // Ledger mensal / importação CSV Airbnb (IB-016 — exige tier >= LITE)
+  app.route("/", createLedgerRoutes(requireAuth, requireTier));
+
+  // Mídia HLS autenticada no R2 com suporte a Range (IB-018 — exige tier >= LITE)
+  app.route("/", createMediaRoutes(requireAuth, requireTier));
+
+  // Billing, assinatura e desligamento de auto-renew (IB-020 — exige auth)
+  app.route("/", createBillingRoutes(requireAuth));
+
+  // Checkout Front/Bump + Status Pix + OTO 1-Click (IB-010 / IB-020)
   app.route("/", createCheckoutRoutes(requireAuth, options.checkoutDeps));
 
   // Webhooks AbacatePay v2 HMAC + idempotência (IB-011)
@@ -101,9 +125,29 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (
       // Lembrete mensal de upload do CSV Airbnb
       console.log("[cron] 0 12 1 * * — lembrete mensal CSV stub");
       break;
+    case "0 * * * *":
+      // Recuperação horária de abandono Quiz/Checkout (+1h E2 / +24h E3 — IB-023)
+      ctx.waitUntil(
+        runLifecycleCron(env, Date.now(), { onlyAbandonment: true })
+          .then((result) => {
+            console.log("[cron] 0 * * * * — lifecycle abandono concluído", result);
+          })
+          .catch((error) => {
+            console.error("[cron] 0 * * * * — erro no lifecycle abandono", error);
+          })
+      );
+      break;
     case "0 14 * * *":
-      // Avisos prévios de renovação (7 dias) + cobrança recorrente cardToken
-      console.log("[cron] 0 14 * * * — renovação diária stub");
+      // E-mails de ciclo R1 (E2/E3 abandono + E5/E6 upgrade Lite — IB-023) + renovação diária (R2)
+      ctx.waitUntil(
+        runLifecycleCron(env)
+          .then((result) => {
+            console.log("[cron] 0 14 * * * — lifecycle diário concluído", result);
+          })
+          .catch((error) => {
+            console.error("[cron] 0 14 * * * — erro no lifecycle diário", error);
+          })
+      );
       break;
     default:
       console.log(`[cron] Expressão não mapeada: ${controller.cron}`);

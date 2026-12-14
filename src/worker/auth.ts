@@ -5,6 +5,7 @@ import { type CookieOptions, serializeSignedCookie } from "better-call";
 import { createDb } from "./db";
 import * as schema from "./db/schema";
 import type { Env } from "./env";
+import { renderE1AccessEmail } from "./lib/email-templates";
 import { sendEmail } from "./lib/millionsend";
 import { isLocalEnvironment } from "./lib/runtime-env";
 
@@ -79,19 +80,12 @@ export function createAuth(env: Env) {
     plugins: [
       magicLink({
         sendMagicLink: async ({ email, url, token }) => {
+          const rendered = renderE1AccessEmail({ magicLinkUrl: url });
           await sendEmail(env, {
             to: email,
-            subject:
-              "Seu link de acesso ao ImóvelBlindado 2027 (clique para entrar)",
-            html: [
-              "<div style=\"font-family:system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;color:#0f172a\">",
-              "<h2>Seu acesso ao ImóvelBlindado 2027</h2>",
-              "<p>Clique no botão abaixo para entrar na sua conta sem precisar de senha:</p>",
-              `<p><a href="${url}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600">Entrar no ImóvelBlindado</a></p>`,
-              `<p style="font-size:13px;color:#475569">Se o botão não funcionar, copie e cole este link no navegador:<br/>${url}</p>`,
-              "</div>",
-            ].join(""),
-            text: `Acesse sua conta do ImóvelBlindado 2027 pelo link: ${url}`,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
             idempotencyKey: `magic-link:${token}`,
             debugLink: url,
           });

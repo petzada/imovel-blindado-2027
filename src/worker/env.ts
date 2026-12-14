@@ -1,7 +1,12 @@
+export interface RateLimitBinding {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 export interface Env {
   DB: D1Database;
   MEDIA_BUCKET: R2Bucket;
   ASSETS: Fetcher;
+  CHECKOUT_RATE_LIMITER?: RateLimitBinding;
 
   ENVIRONMENT?: string;
   BETTER_AUTH_SECRET?: string;

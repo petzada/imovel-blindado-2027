@@ -38,7 +38,17 @@
       "bucket_name": "imovelblindado-media"
     }
   ],
+  "ratelimits": [
+    {
+      "name": "CHECKOUT_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    }
+  ],
   "triggers": {
-    "crons": ["0 12 12 * *", "0 12 1 * *", "0 14 * * *"]
+    "crons": ["0 12 12 * *", "0 12 1 * *", "0 * * * *", "0 14 * * *"]
   }
 }

@@ -26,6 +26,7 @@ import type { FetchLike } from "../lib/millionsend";
 import { provisionAfterPaidOrder } from "../lib/provisioning";
 import { runInWaitUntil, sendMetaCapiEvent } from "../lib/tracking-capi";
 import { verifyTurnstileToken } from "../lib/turnstile";
+import { createIpRateLimitMiddleware } from "../middleware/rate-limit";
 import type { AppBindings } from "../middleware/require-auth";
 
 export const FRONT_PRICE_CENTS = 9700; // R$ 97,00
@@ -168,6 +169,18 @@ export function createCheckoutRoutes(
     ((env: Env) => createAbacatePayClient(env, deps.fetchImpl));
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
+
+  // Rate limiting por IP em todas as rotas POST /api/checkout/* (no-op se binding ausente)
+  const checkoutRateLimit = createIpRateLimitMiddleware(
+    (env) => env.CHECKOUT_RATE_LIMITER,
+    "checkout",
+  );
+  routes.use("/api/checkout/*", async (c, next) => {
+    if (c.req.method === "POST") {
+      return checkoutRateLimit(c, next);
+    }
+    await next();
+  });
 
   // -------------------------------------------------------------------------
   // POST /api/checkout/front
@@ -329,10 +342,12 @@ export function createCheckoutRoutes(
     const orderId = crypto.randomUUID();
     const trackingEventId = crypto.randomUUID();
 
+    const cookies = parseCookieMap(c.req.raw.headers.get("cookie"));
+    const bodyQuizSessionId =
+      (typeof body.quizSessionId === "string" && body.quizSessionId.trim()) ||
+      null;
     const quizSessionId =
-      typeof body.quizSessionId === "string" && body.quizSessionId.trim()
-        ? body.quizSessionId.trim()
-        : null;
+      bodyQuizSessionId || cookies.get("ib_quiz")?.trim() || null;
 
     let quizRow: typeof quizSessions.$inferSelect | undefined;
     if (quizSessionId) {
@@ -343,9 +358,19 @@ export function createCheckoutRoutes(
           .where(eq(quizSessions.id, quizSessionId))
           .limit(1)
       )[0];
+      // Fallback via cookie (navegador compartilhado): só vincula o quiz se
+      // ele não tiver e-mail ou for do mesmo comprador — evita importar o quiz
+      // de outra pessoa e marcar o lead dela como convertido (sem E2/E3).
+      if (
+        quizRow &&
+        !bodyQuizSessionId &&
+        quizRow.email &&
+        quizRow.email.trim().toLowerCase() !== customerEmail
+      ) {
+        quizRow = undefined;
+      }
     }
 
-    const cookies = parseCookieMap(c.req.raw.headers.get("cookie"));
     const fbp =
       (typeof body.fbp === "string" ? body.fbp.trim() : null) ||
       quizRow?.fbp ||
@@ -976,6 +1001,285 @@ export function createCheckoutRoutes(
       plan: planKey,
       proExpiresAt: provisioned.proExpiresAt,
       trackingEventId,
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // POST /api/checkout/bump (Kit Blindagem R$ 47 in-app; requireAuth; SAVED_CARD | PIX)
+  // -------------------------------------------------------------------------
+  routes.post("/api/checkout/bump", requireAuth, async (c) => {
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await c.req.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return c.json(
+          { code: "VALIDATION_ERROR", issues: ["Corpo JSON inválido"] },
+          400,
+        );
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return c.json(
+        { code: "VALIDATION_ERROR", issues: ["JSON inválido"] },
+        400,
+      );
+    }
+
+    const paymentMethod = body.paymentMethod;
+    if (paymentMethod !== "SAVED_CARD" && paymentMethod !== "PIX") {
+      return c.json(
+        {
+          code: "VALIDATION_ERROR",
+          issues: ["paymentMethod deve ser SAVED_CARD ou PIX"],
+        },
+        400,
+      );
+    }
+
+    const db = createDb(c.env.DB);
+    const nowMs = now();
+    const authUser = c.var.user;
+    const clientIp = getClientIp(c.req.raw.headers);
+    const userAgent = c.req.header("user-agent") ?? undefined;
+
+    const turnstile = await verifyTurnstileToken(
+      typeof body.turnstileToken === "string"
+        ? body.turnstileToken
+        : c.req.header("cf-turnstile-response"),
+      clientIp,
+      c.env.TURNSTILE_SECRET_KEY,
+      c.env,
+      fetchImpl,
+    );
+    if (!turnstile.ok) {
+      return c.json(
+        {
+          code: "TURNSTILE_FAILED",
+          errorCodes: turnstile.errorCodes ?? ["verification-failed"],
+        },
+        400,
+      );
+    }
+
+    const idempotencyKey =
+      c.req.header("idempotency-key")?.trim() ||
+      (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) ||
+      crypto.randomUUID();
+
+    const existingBumpOrder = (
+      await db
+        .select()
+        .from(orders)
+        .where(eq(orders.idempotencyKey, idempotencyKey))
+        .limit(1)
+    )[0];
+
+    if (existingBumpOrder) {
+      if (existingBumpOrder.userId !== authUser.id) {
+        return c.json({ code: "IDEMPOTENCY_KEY_CONFLICT" }, 409);
+      }
+      return c.json({
+        orderId: existingBumpOrder.id,
+        status: existingBumpOrder.status,
+        duplicate: true,
+        trackingEventId: existingBumpOrder.trackingEventId,
+      });
+    }
+
+    // 409 se o usuário já possui o Kit Blindagem
+    if (c.var.entitlement.hasBumpKit) {
+      return c.json({ code: "BUMP_ALREADY_OWNED" }, 409);
+    }
+
+    let savedPm: typeof paymentMethods.$inferSelect | undefined;
+    if (paymentMethod === "SAVED_CARD") {
+      savedPm = (
+        await db
+          .select()
+          .from(paymentMethods)
+          .where(
+            and(
+              eq(paymentMethods.userId, authUser.id),
+              eq(paymentMethods.provider, "ABACATEPAY"),
+            ),
+          )
+          .orderBy(desc(paymentMethods.createdAt))
+          .limit(1)
+      )[0];
+
+      if (!savedPm) {
+        return c.json({ code: "NO_SAVED_CARD" }, 400);
+      }
+    }
+
+    const cookies = parseCookieMap(c.req.raw.headers.get("cookie"));
+    const fbp =
+      (typeof body.fbp === "string" ? body.fbp.trim() : null) ||
+      cookies.get("_fbp") ||
+      null;
+    const fbc =
+      (typeof body.fbc === "string" ? body.fbc.trim() : null) ||
+      cookies.get("_fbc") ||
+      null;
+    const eventSourceUrl =
+      (typeof body.eventSourceUrl === "string"
+        ? body.eventSourceUrl.trim()
+        : null) ||
+      c.req.header("referer") ||
+      null;
+
+    const orderId = crypto.randomUUID();
+    const trackingEventId = crypto.randomUUID();
+    const description = "ImóvelBlindado 2027 — Kit Blindagem (Order Bump)";
+
+    await db.insert(orders).values({
+      id: orderId,
+      userId: authUser.id,
+      quizSessionId: null,
+      funnel: "IN_APP_UPGRADE",
+      orderKind: "BUMP_ONLY",
+      provider: "ABACATEPAY",
+      providerChargeId: null,
+      paymentMethod: paymentMethod === "PIX" ? "PIX" : "CARD",
+      installments: 1,
+      amountCents: BUMP_PRICE_CENTS,
+      status: "PENDING",
+      refundStatus: "NONE",
+      refundedAt: null,
+      trackingEventId,
+      idempotencyKey,
+      customerName: authUser.name || null,
+      customerEmail: authUser.email,
+      customerPhone: null,
+      fbp,
+      fbc,
+      clientIpAddress: clientIp ?? null,
+      clientUserAgent: userAgent ?? null,
+      eventSourceUrl,
+      createdAt: nowMs,
+      paidAt: null,
+    });
+
+    const abacatePay = makeAbacatePay(c.env);
+
+    if (paymentMethod === "PIX") {
+      const pix = await abacatePay.createPixCharge({
+        amountCents: BUMP_PRICE_CENTS,
+        description,
+        expiresInSeconds: 900,
+        externalId: orderId,
+        customer: {
+          name: authUser.name || authUser.email,
+          email: authUser.email,
+        },
+        metadata: {
+          orderId,
+          orderKind: "BUMP_ONLY",
+          userId: authUser.id,
+        },
+      });
+
+      await db
+        .update(orders)
+        .set({ providerChargeId: pix.id })
+        .where(eq(orders.id, orderId));
+
+      const orderCookie = await buildSignedOrderCookie(c.env, orderId);
+      c.header("Set-Cookie", orderCookie, { append: true });
+
+      return c.json({
+        orderId,
+        brCode: pix.brCode,
+        brCodeBase64: pix.brCodeBase64,
+        expiresAt: pix.expiresAt,
+        trackingEventId,
+      });
+    }
+
+    // SAVED_CARD (1-Click R$ 47)
+    const encKey = resolveEncryptionKey(c.env);
+    const plainCardToken = await decryptCardToken(
+      savedPm!.encryptedCardToken,
+      encKey,
+    );
+    const charge = await abacatePay.createCardCharge({
+      amountCents: BUMP_PRICE_CENTS,
+      cardToken: plainCardToken,
+      installmentCount: 1,
+      passFeesToCustomer: false,
+      customer: {
+        name: authUser.name || authUser.email,
+        email: authUser.email,
+      },
+      description,
+      externalId: orderId,
+      metadata: {
+        orderId,
+        orderKind: "BUMP_ONLY",
+        userId: authUser.id,
+      },
+    });
+
+    if (charge.status !== "APPROVED" && charge.status !== "PAID") {
+      await db
+        .update(orders)
+        .set({
+          status: charge.status === "FAILED" ? "FAILED" : "PENDING",
+          providerChargeId: charge.id,
+        })
+        .where(eq(orders.id, orderId));
+
+      return c.json(
+        {
+          code: "PAYMENT_NOT_APPROVED",
+          orderId,
+          status: charge.status,
+          trackingEventId,
+        },
+        402,
+      );
+    }
+
+    await db
+      .update(orders)
+      .set({
+        status: "PAID",
+        paidAt: nowMs,
+        providerChargeId: charge.id,
+      })
+      .where(eq(orders.id, orderId));
+
+    await provisionAfterPaidOrder(db, c.env, orderId, { now });
+
+    runInWaitUntil(
+      c,
+      sendMetaCapiEvent(
+        c.env,
+        {
+          eventName: "Purchase",
+          eventId: trackingEventId,
+          eventSourceUrl,
+          userData: {
+            email: authUser.email,
+            name: authUser.name,
+            clientIpAddress: clientIp,
+            clientUserAgent: userAgent,
+            fbp,
+            fbc,
+          },
+          customData: {
+            currency: "BRL",
+            value: BUMP_PRICE_CENTS / 100,
+            contentIds: ["bump_only"],
+          },
+        },
+        fetchImpl,
+      ),
+    );
+
+    return c.json({
+      orderId,
+      status: "PAID",
     });
   });
 

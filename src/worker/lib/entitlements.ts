@@ -1,7 +1,134 @@
-import { eq } from "drizzle-orm";
-import { createDb, entitlements } from "../db";
+import { and, eq, ne } from "drizzle-orm";
+import { createDb, type Database, entitlements, orders } from "../db";
 
 export type EntitlementTier = "FREE" | "LITE" | "PRO";
+
+/**
+ * Soma meses calendário em UTC preservando o dia quando possível.
+ */
+export function addCalendarMonths(baseMs: number, months: number): number {
+  const date = new Date(baseMs);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.getTime();
+}
+
+export function planDurationMonths(orderKind: string): number | null {
+  switch (orderKind) {
+    case "OTO_PRO_ANNUAL":
+    case "SAAS_DIRECT":
+      return 12;
+    case "DOWNSELL_PRO_SEMI":
+      return 6;
+    case "DOWNSELL_PRO_MONTHLY":
+      return 1;
+    default:
+      return null;
+  }
+}
+
+export interface PaidOrderEntitlementInput {
+  id: string;
+  orderKind: string;
+  paidAt: number | null;
+  createdAt: number;
+}
+
+export interface RecomputedEntitlementState {
+  tier: EntitlementTier;
+  liteLifetime: boolean;
+  hasBumpKit: boolean;
+  proExpiresAt: number | null;
+}
+
+/**
+ * Recalcula `liteLifetime`, `hasBumpKit`, `proExpiresAt` e `tier` a partir da
+ * lista de pedidos PAGOS e NÃO ESTORNADOS de um usuário.
+ *
+ * Regras:
+ * - Pedidos ordenados cronologicamente por `(paidAt ?? createdAt, createdAt, id)`.
+ * - Recompra/renovação de PRO: `proExpiresAt = max(proExpiresAtAtual, paidAt) + ciclo`
+ *   (nunca perde tempo restante; reprocessar o mesmo pedido é 100% idempotente).
+ * - Estorno: basta recalcular excluindo o pedido estornado; estornar o Front
+ *   remove `liteLifetime` (e `hasBumpKit` se veio junto) sem revogar PRO pago
+ *   e não estornado.
+ */
+export function computeEntitlementsFromPaidOrders(
+  paidOrders: PaidOrderEntitlementInput[],
+  nowMs: number = Date.now()
+): RecomputedEntitlementState {
+  const sorted = [...paidOrders].sort((a, b) => {
+    const aTime = a.paidAt ?? a.createdAt;
+    const bTime = b.paidAt ?? b.createdAt;
+    if (aTime !== bTime) return aTime - bTime;
+    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+    return a.id.localeCompare(b.id);
+  });
+
+  let liteLifetime = false;
+  let hasBumpKit = false;
+  let proExpiresAt: number | null = null;
+
+  for (const order of sorted) {
+    if (
+      order.orderKind === "FRONT_LITE" ||
+      order.orderKind === "FRONT_PLUS_BUMP"
+    ) {
+      liteLifetime = true;
+    }
+    if (
+      order.orderKind === "FRONT_PLUS_BUMP" ||
+      order.orderKind === "BUMP_ONLY"
+    ) {
+      hasBumpKit = true;
+    }
+
+    const months = planDurationMonths(order.orderKind);
+    if (months !== null) {
+      const paidAt = order.paidAt ?? order.createdAt;
+      const anchor =
+        proExpiresAt !== null ? Math.max(proExpiresAt, paidAt) : paidAt;
+      proExpiresAt = addCalendarMonths(anchor, months);
+    }
+  }
+
+  const proActive = proExpiresAt !== null && proExpiresAt > nowMs;
+  const tier: EntitlementTier = proActive
+    ? "PRO"
+    : liteLifetime
+      ? "LITE"
+      : "FREE";
+
+  return {
+    tier,
+    liteLifetime,
+    hasBumpKit,
+    proExpiresAt,
+  };
+}
+
+export async function recomputeEntitlementsForUser(
+  db: Database,
+  userId: string,
+  nowMs: number = Date.now()
+): Promise<RecomputedEntitlementState> {
+  const activePaidOrders = await db
+    .select({
+      id: orders.id,
+      orderKind: orders.orderKind,
+      paidAt: orders.paidAt,
+      createdAt: orders.createdAt,
+    })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.userId, userId),
+        eq(orders.status, "PAID"),
+        ne(orders.refundStatus, "REFUNDED")
+      )
+    );
+
+  return computeEntitlementsFromPaidOrders(activePaidOrders, nowMs);
+}
 
 export interface UserEntitlement {
   userId: string;
