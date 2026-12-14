@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "imovelblindado",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-14",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist/web",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/",
+      "/saas",
+      "/quiz",
+      "/reforma-tributaria-airbnb-2027",
+      "/pf-ou-holding-aluguel-2027",
+      "/regra-90-dias-locacao-temporada",
+      "/carne-leao-airbnb-taxa-limpeza",
+      "/llms.txt",
+      "/sitemap.xml",
+      "/api/*"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "imovelblindado-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "src/worker/db/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "imovelblindado-media"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 12 12 * *", "0 12 1 * *", "0 14 * * *"]
+  }
+}

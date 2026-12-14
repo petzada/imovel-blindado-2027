@@ -1,0 +1,26 @@
+export interface Env {
+  DB: D1Database;
+  MEDIA_BUCKET: R2Bucket;
+  ASSETS: Fetcher;
+
+  ENVIRONMENT?: string;
+  BETTER_AUTH_SECRET?: string;
+  BETTER_AUTH_URL?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  MILLIONSEND_API_KEY?: string;
+  MILLIONSEND_FROM?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
+  ABACATEPAY_API_KEY?: string;
+  ABACATE_WEBHOOK_SECRET?: string;
+  ABACATE_WEBHOOK_PUBLIC_KEY?: string;
+  ENCRYPTION_KEY?: string;
+  META_PIXEL_ID?: string;
+  META_CAPI_TOKEN?: string;
+  ADMIN_API_SECRET?: string;
+  WOOVI_APP_ID?: string;
+  GOOGLE_ADS_CUSTOMER_ID?: string;
+  GOOGLE_ADS_CONVERSION_ACTION?: string;
+  GOOGLE_ADS_DEVELOPER_TOKEN?: string;
+}

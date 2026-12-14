@@ -1,0 +1,36 @@
+ENVIRONMENT=dev
+
+# Better Auth
+BETTER_AUTH_SECRET=
+BETTER_AUTH_URL=http://localhost:8787
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# E-mail (MillionSend)
+MILLIONSEND_API_KEY=
+MILLIONSEND_FROM=ImovelBlindado <noreply@imovelblindado.com.br>
+
+# Cloudflare Turnstile
+TURNSTILE_SECRET_KEY=
+TURNSTILE_SITE_KEY=
+
+# Pagamentos R1 (AbacatePay API v2)
+ABACATEPAY_API_KEY=
+ABACATE_WEBHOOK_SECRET=
+ABACATE_WEBHOOK_PUBLIC_KEY=
+ENCRYPTION_KEY=
+
+# Tracking R1 (Meta Pixel + CAPI)
+META_PIXEL_ID=
+META_CAPI_TOKEN=
+
+# Admin (Reembolsos / Operação)
+ADMIN_API_SECRET=
+
+# Pagamentos R2 (Woovi Pix Automático)
+WOOVI_APP_ID=
+
+# Tracking R2 (Google Ads Enhanced Conversions)
+GOOGLE_ADS_CUSTOMER_ID=
+GOOGLE_ADS_CONVERSION_ACTION=
+GOOGLE_ADS_DEVELOPER_TOKEN=

@@ -1,0 +1,71 @@
+@theme {
+  --font-sans: system-ui, "Segoe UI", sans-serif;
+  --color-background: #f6f8fa;
+  --color-foreground: #14283d;
+  --color-card: #ffffff;
+  --color-card-foreground: var(--color-foreground);
+  --color-muted: #eaf0f4;
+  --color-muted-foreground: #46596c;
+  --color-border: #d5dfe6;
+  --color-input: #718293;
+  --color-primary: #143b59;
+  --color-primary-hover: #092a44;
+  --color-primary-foreground: #ffffff;
+  --color-accent: #006960;
+  --color-accent-foreground: #ffffff;
+  --color-ring: #006960;
+  --color-success: #11613f;
+  --color-success-soft: #e5f5ec;
+  --color-warning: #784700;
+  --color-warning-soft: #fff3d6;
+  --color-danger: #a22632;
+  --color-danger-soft: #ffebed;
+  --color-pro: #674821;
+  --color-pro-soft: #f6efe2;
+  --color-pro-foreground: #ffffff;
+  --radius-control: 0.5rem;
+  --radius-panel: 0.75rem;
+  --shadow-panel: 0 2px 5px rgb(20 40 61 / 0.06);
+  --shadow-overlay: 0 12px 36px rgb(20 40 61 / 0.16);
+}
+
+@utility fiscal-nums {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px white;
+  }
+
+  button:enabled, [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  :disabled, [data-disabled] {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
