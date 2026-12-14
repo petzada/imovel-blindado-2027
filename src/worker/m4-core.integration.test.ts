@@ -44,6 +44,10 @@ const MIGRATIONS = [
     path.dirname(fileURLToPath(import.meta.url)),
     "db/migrations/0004_woovi_and_renewals.sql",
   ),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0005_funnel_b_google_ec.sql",
+  ),
 ];
 
 const TEST_AES_KEY_B64 = btoa("0123456789abcdef0123456789abcdef");
@@ -767,7 +771,7 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
 
     // 2ª execução idêntica -> ZERO envios duplicados
     const run2 = await runLifecycleCron(env, nowMs, { fetchImpl: mockFetch });
-    expect(run2.sent).toEqual({ E2: 0, E3: 0, E5: 0, E6: 0 });
+    expect(run2.sent).toEqual({ E2: 0, E3: 0, E4: 0, E5: 0, E6: 0 });
     expect(run2.skippedDuplicate).toBe(4);
     expect(run2.skippedUnsubscribed).toBe(1);
     expect(sentEmails.length).toBe(totalAfterRun1);

@@ -6,6 +6,10 @@ import { renderPixAutoChargeFailedEmail } from "../lib/email-templates";
 import { type FetchLike, sendEmail } from "../lib/millionsend";
 import { provisionAfterPaidOrder } from "../lib/provisioning";
 import { runInWaitUntil, sendMetaCapiEvent } from "../lib/tracking-capi";
+import {
+  resolveGooglePurchaseEventName,
+  sendGoogleConversionOnce,
+} from "../lib/tracking-google";
 import { getWooviPublicKeys, verifyWooviSignature } from "../lib/woovi";
 import type { AppBindings } from "../middleware/require-auth";
 import { PIX_AUTO_PLANS, type PixAutoPlanKey } from "./checkout";
@@ -348,7 +352,7 @@ export function createWebhookRoutes(deps: WebhookRouteDeps = {}) {
           now,
         });
 
-        if (transitioned.length > 0)
+        if (transitioned.length > 0) {
           runInWaitUntil(
             c,
             sendMetaCapiEvent(
@@ -375,6 +379,31 @@ export function createWebhookRoutes(deps: WebhookRouteDeps = {}) {
               fetchImpl,
             ),
           );
+
+          if (order.gclid) {
+            runInWaitUntil(
+              c,
+              sendGoogleConversionOnce(
+                db,
+                c.env,
+                {
+                  eventName: resolveGooglePurchaseEventName(order.orderKind),
+                  claimKey: `order:${order.id}`,
+                  gclid: order.gclid,
+                  conversionTimeMs: nowMs,
+                  conversionValue: order.amountCents / 100,
+                  orderId: order.id,
+                  userData: {
+                    email: order.customerEmail ?? provisioned.email,
+                    phone: order.customerPhone,
+                  },
+                },
+                fetchImpl,
+                nowMs,
+              ),
+            );
+          }
+        }
 
         return c.json({
           ok: true,
@@ -679,6 +708,30 @@ export function createWebhookRoutes(deps: WebhookRouteDeps = {}) {
               fetchImpl,
             ),
           );
+
+          if (sub.gclid) {
+            runInWaitUntil(
+              c,
+              sendGoogleConversionOnce(
+                db,
+                c.env,
+                {
+                  eventName: "Purchase_Pro",
+                  claimKey: `order:${orderId}`,
+                  gclid: sub.gclid,
+                  conversionTimeMs: nowMs,
+                  conversionValue: sub.amountCents / 100,
+                  orderId,
+                  userData: {
+                    email: sub.customerEmail ?? provisioned.email,
+                    phone: sub.customerPhone,
+                  },
+                },
+                fetchImpl,
+                nowMs,
+              ),
+            );
+          }
         }
 
         return c.json({

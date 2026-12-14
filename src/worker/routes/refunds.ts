@@ -88,7 +88,14 @@ export async function applyOrderRefundEffects(
       order.orderKind === "OTO_PRO_ANNUAL" ||
       order.orderKind === "DOWNSELL_PRO_SEMI" ||
       order.orderKind === "DOWNSELL_PRO_MONTHLY" ||
-      order.orderKind === "SAAS_DIRECT";
+      order.orderKind === "SAAS_DIRECT" ||
+      order.orderKind === "SAAS_ANNUAL" ||
+      order.orderKind === "SAAS_ANNUAL_PLUS_BUMP" ||
+      order.orderKind === "SAAS_MONTHLY" ||
+      order.orderKind === "SAAS_MONTHLY_PLUS_BUMP";
+    const isSaasWithBump =
+      order.orderKind === "SAAS_ANNUAL_PLUS_BUMP" ||
+      order.orderKind === "SAAS_MONTHLY_PLUS_BUMP";
     const isBumpOnly = order.orderKind === "BUMP_ONLY";
 
     // Recalcula a partir de todos os pedidos PAGOS e NÃO ESTORNADOS remanescentes
@@ -110,7 +117,9 @@ export async function applyOrderRefundEffects(
       proExpiresAt = recomputed.proExpiresAt;
     } else if (isOtoOrder) {
       liteLifetime = recomputed.liteLifetime || existing?.liteLifetime === 1;
-      hasBumpKit = recomputed.hasBumpKit || existing?.hasBumpKit === 1;
+      hasBumpKit = isSaasWithBump
+        ? recomputed.hasBumpKit
+        : recomputed.hasBumpKit || existing?.hasBumpKit === 1;
       proExpiresAt = recomputed.proExpiresAt;
     } else if (isBumpOnly) {
       liteLifetime = recomputed.liteLifetime || existing?.liteLifetime === 1;

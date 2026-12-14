@@ -6,6 +6,11 @@ export const plans = {
   PRO_SEMI_197: { label: "Semestral", period: "semestre", price: 197, max: 6 },
   PRO_MONTHLY_39: { label: "Mensal", period: "mês", price: 39, max: 1 },
 } as const
+export const saasPlans = {
+  SAAS_ANNUAL_397: { label: "Anual", period: "ano", price: 397, max: 12 },
+  SAAS_MONTHLY_49: { label: "Mensal", period: "mês", price: 49, max: 1 },
+} as const
+export const allPlans = { ...plans, ...saasPlans }
 export type Plan = keyof typeof plans
 export type Method = "SAVED_CARD" | "NEW_CARD" | "PIX"
 export interface Billing {
@@ -13,7 +18,7 @@ export interface Billing {
   savedCard: { brand: string | null; last4: string | null } | null
   subscription: {
     id: string
-    plan: Plan
+    plan: keyof typeof allPlans
     provider: "ABACATEPAY" | "WOOVI"
     billingMethod: "CARD_TOKEN_CRON" | "WOOVI_PIX_AUTO" | "MANUAL"
     autoRenew: boolean
@@ -22,7 +27,7 @@ export interface Billing {
   } | null
   orders: {
     id: string
-    product: Plan | "FRONT" | "BUMP"
+    product: keyof typeof allPlans | "FRONT" | "BUMP"
     amountCents: number
     status: string
     paidAt: number | null

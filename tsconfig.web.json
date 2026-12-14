@@ -6,5 +6,5 @@
     "jsxImportSource": "react",
     "types": ["vite/client"]
   },
-  "include": ["src/web", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src/web", "vite.config.ts", "vite.express.config.ts", "vitest.config.ts"]
 }

@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import { ApiError } from "@/lib/api/client"
 import { requestApproval, getApprovalStatus, type Approval, type AutoPlan, type PixDetails } from "@/lib/api/pix-auto"
-import { plans } from "@/lib/api/billing"
+import { saasPurchase } from "@/lib/checkout/saas"
+import { allPlans as prices, saasPlans } from "@/lib/api/billing"
 import { devToken } from "@/lib/turnstile"
 import { PixAutoAddressForm } from "./PixAutoAddressForm"
 import { Verification } from "./upgrade/Verification"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
 
-const prices = { ...plans, SAAS_ANNUAL_397: { price: 397, period: "ano" }, SAAS_MONTHLY_49: { price: 49, period: "mês" } }
 type Props = { plan: AutoPlan; busy: boolean; setBusy: (busy: boolean) => void; back: () => void }
 
 export function PixAutoCheckout({ plan, busy, setBusy, back }: Props) {
@@ -45,7 +45,7 @@ export function PixAutoCheckout({ plan, busy, setBusy, back }: Props) {
   return <section className="grid min-w-0 gap-3">
     <h2 autoFocus tabIndex={-1} className="font-semibold">Pix Automático · R$ {price}/{period}</h2>
     <p>O primeiro pagamento ocorre na autorização. A renovação é automática a cada {period}. Cancele em Minha conta.</p>
-    {approval ? <Authorization approval={approval} back={back} /> : <>
+    {approval ? <Authorization plan={plan} approval={approval} back={back} /> : <>
       <Button variant="link" disabled={busy} onClick={back}>Alterar plano ou forma de pagamento</Button>
       <PixAutoAddressForm busy={busy} onSubmit={submit}>
         <Verification key={attempt} onToken={verify} />
@@ -58,7 +58,7 @@ export function PixAutoCheckout({ plan, busy, setBusy, back }: Props) {
   </section>
 }
 
-function Authorization({ approval, back }: { approval: Approval; back: () => void }) {
+function Authorization({ plan, approval, back }: { plan: AutoPlan; approval: Approval; back: () => void }) {
   const [message, report] = useState("Aguardando autorização do banco…")
   const [terminal, stop] = useState(false)
   const [expired, expire] = useState(false)
@@ -87,6 +87,7 @@ function Authorization({ approval, back }: { approval: Approval; back: () => voi
         if (result.paid) {
           clearTimeout(deadline)
           report("Pagamento confirmado. Redirecionando…")
+          if (plan in saasPlans) saasPurchase(prices[plan].price, plan, result.trackingEventId ?? approval.trackingEventId, result.orderId ?? undefined)
           window.location.replace(result.autoLogin ? "/app" : "/verifique-email")
           return
         }
@@ -107,7 +108,7 @@ function Authorization({ approval, back }: { approval: Approval; back: () => voi
     }
     void poll()
     return () => { controller.abort(); clearTimeout(timer); clearTimeout(deadline) }
-  }, [subscriptionId, cycle])
+  }, [subscriptionId, cycle, plan, approval.trackingEventId])
 
   async function copyCode() {
     try { await navigator.clipboard.writeText(brCode!); copied("Código copiado.") }

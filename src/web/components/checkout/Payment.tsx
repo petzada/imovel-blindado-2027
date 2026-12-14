@@ -6,9 +6,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CardForm, type Tokenize } from "@/components/upgrade/CardForm"
 import { PixPayment } from "@/components/upgrade/PixPayment"
 import { Verification } from "@/components/upgrade/Verification"
-import { plans, type Method, type Pix, type Plan } from "@/lib/api/billing"
+import { allPlans as plans, saasPlans, type Method, type Pix } from "@/lib/api/billing"
 import { api, ApiError } from "@/lib/api/client"
 import { attemptKey, contentId, destination, frontTotal, read, save, trackPayment, type OrderStatus } from "@/lib/checkout/state"
+import { checkoutTracking, type AutoPlan as Plan } from "@/lib/api/pix-auto"
+import { saasPurchase } from "@/lib/checkout/saas"
 import { startPixel } from "@/lib/quiz"
 import { devToken } from "@/lib/turnstile"
 
@@ -36,8 +38,11 @@ type Props = { children?: ReactNode; plan?: Plan; bump?: boolean; decline?: { ur
 export function Payment({ children, plan, bump = false, decline }: Props) {
   const navigate = useNavigate()
   const front = !plan
-  const saved = !front && read("ib:method") === "CARD"
-  const [method, setMethod] = useState<Method>(saved ? "SAVED_CARD" : "PIX")
+  const saas = !!plan && plan in saasPlans
+  const monthly = plan === "SAAS_MONTHLY_49"
+  const guest = front || saas
+  const saved = !guest && read("ib:method") === "CARD"
+  const [method, setMethod] = useState<Method>(monthly ? "NEW_CARD" : saved ? "SAVED_CARD" : "PIX")
   const [automatic, setAutomatic] = useState(false)
   const [installments, setInstallments] = useState(1)
   const [tokenize, setTokenize] = useState<Tokenize | null>(null)
@@ -48,16 +53,16 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   const lock = useRef(false)
   const [error, setError] = useState("")
   useEffect(() => { setInstallments(1); setError("") }, [plan])
-  const pixKey = "ib:pix:" + (front ? "front" : plan === "PRO_ANNUAL_297" ? "annual" : "downsell")
+  const pixKey = "ib:pix:" + (saas ? plan : front ? "front" : plan === "PRO_ANNUAL_297" ? "annual" : "downsell")
   const [pix, setPix] = useState<(Pix & { scope: string; price: number; plan?: Plan }) | undefined>(() => {
     try {
       const pending = JSON.parse(read(pixKey) || "null")
       return pending?.orderId && pending.brCode && pending.brCodeBase64 ? pending : undefined
     } catch { return undefined }
   })
-  const price = plan ? plans[plan].price : frontTotal(bump)
+  const price = plan ? plans[plan].price + (saas && bump ? 47 : 0) : frontTotal(bump)
   const max = plan ? plans[plan].max : 12
-  const paymentMethod = front && method === "NEW_CARD" ? "CARD" : method
+  const paymentMethod = guest && method === "NEW_CARD" ? "CARD" : method
   const scope = ["ib", plan ?? "front", price, paymentMethod, installments].join(":")
   const [quiz, setQuiz] = useState<Contact>()
   useEffect(() => {
@@ -79,10 +84,11 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   }, [front])
 
   function complete(order: OrderStatus) {
-    const path = destination(order, front)
+    const path = saas && order.status === "PAID" ? (order.autoLogin ? "/app" : "/verifique-email") : destination(order, front)
     if (!path) return
     const value = pix?.price ?? price
-    trackPayment("Purchase", value, order.trackingEventId ?? pix?.trackingEventId, [contentId(pix?.plan ?? plan, value)])
+    if (saas) saasPurchase(value, plan, order.trackingEventId ?? pix?.trackingEventId, order.orderId ?? pix?.orderId)
+    else trackPayment("Purchase", value, order.trackingEventId ?? pix?.trackingEventId, [contentId(pix?.plan ?? plan, value)])
     save(pix?.scope ?? scope, "")
     save(pixKey, "")
     if (front) {
@@ -103,11 +109,11 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
     let submitted = false
     try {
       const cardSingleUseToken = method === "NEW_CARD" ? await tokenize!() : undefined
-      const customer = front ? { name: field("name"), email: field("email"), phone: field("cellphone"), taxId: field("taxId") } : undefined
+      const customer = guest ? { name: field("name"), email: field("email"), phone: field("cellphone"), taxId: field("taxId") } : undefined
       submitted = true
-      const result = await api<Pix | OrderStatus>(front ? "/api/checkout/front" : "/api/checkout/oto", {
+      const result = await api<Pix | OrderStatus>(saas ? "/api/checkout/saas" : front ? "/api/checkout/front" : "/api/checkout/oto", {
         method: "POST", headers: { "Idempotency-Key": attemptKey(scope) },
-        body: JSON.stringify({ paymentMethod, plan, customer, includeBump: front ? bump : undefined,
+        body: JSON.stringify({ paymentMethod, plan, customer, ...(saas ? { bump, tracking: checkoutTracking() } : {}), includeBump: front ? bump : undefined,
           installments, cardSingleUseToken, turnstileToken: verification }),
       })
       if ("brCode" in result) {
@@ -127,7 +133,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
         // FAILED é terminal: a próxima tentativa recebe uma chave nova (senão o replay só devolveria FAILED).
         // PENDING mantém a chave para o replay não gerar uma segunda cobrança.
         if (cause instanceof ApiError && cause.detail.status === "FAILED") save(scope, "")
-        setError("Cartão não aprovado. Confira o lançamento no banco antes de tentar de novo ou usar Pix.")
+        setError("Cartão não aprovado. Confira o lançamento no banco antes de tentar de novo ou usar outro método.")
       } else if (code === "NO_SAVED_CARD") setError("Cartão salvo indisponível. Use um cartão novo ou Pix.")
       else if (code === "VALIDATION_ERROR") setError("Confira os dados informados e tente novamente.")
       else if (cause instanceof ApiError && cause.status === 429) setError("Muitas tentativas. Aguarde alguns minutos.")
@@ -142,7 +148,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   const summaryPlan = pix?.plan ?? plan
   const summary = <p role="status" className="flex flex-wrap items-baseline justify-between gap-2 border-t pt-3">
     <strong>{summaryPlan ? "Pro " + plans[summaryPlan].label : "Total"}</strong>
-    <strong className="text-2xl text-primary">R$ {pix?.price ?? price}{summaryPlan && "/" + plans[summaryPlan].period}</strong>
+    <strong className="text-2xl text-primary">R$ {pix?.price ?? price}{summaryPlan && (!saas || (pix?.price ?? price) === plans[summaryPlan].price) && "/" + plans[summaryPlan].period}</strong>
   </p>
   if (pix) return <section className="grid min-w-0 gap-4">{summary}
     <PixPayment pix={pix} paid={complete} reset={() => { save(pix.scope, ""); save(pixKey, ""); setPix(undefined) }} />
@@ -156,19 +162,20 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
     <fieldset disabled={busy} className="grid min-w-0 gap-4">
       {children}
       {summary}
-      {front && <ContactFields quiz={quiz} />}
-      {plan && <Button variant="outline" onClick={() => { setVerification(""); setAutomatic(true) }}>
+      {guest && <ContactFields quiz={quiz} />}
+      {saas && bump && <p>O kit é cobrado só uma vez. Desmarque o kit para usar Pix Automático.</p>}
+      {plan && <Button disabled={saas && bump} variant="outline" onClick={() => { setVerification(""); setAutomatic(true) }}>
         Pix Automático (renova sozinho)
       </Button>}
       <Tabs value={method} onValueChange={value => { setMethod(value as Method); setInstallments(1); setError("") }}>
         <TabsList aria-label="Forma de pagamento">
           {saved && <TabsTrigger value="SAVED_CARD">Cartão salvo · 1 clique</TabsTrigger>}
-          <TabsTrigger value="PIX">Pix</TabsTrigger>
-          <TabsTrigger value="NEW_CARD">{front ? "Cartão (até 12x)" : "Cartão novo"}</TabsTrigger>
+          {!monthly && <TabsTrigger value="PIX">Pix</TabsTrigger>}
+          <TabsTrigger value="NEW_CARD">{monthly ? "Cartão" : guest ? "Cartão (até 12x)" : "Cartão novo"}</TabsTrigger>
         </TabsList>
         <TabsContent value="PIX">Pague à vista pelo QR Code ou Pix Copia e Cola.{plan && " Pix avulso, sem renovação automática."}</TabsContent>
         {saved && <TabsContent value="SAVED_CARD">Use o mesmo cartão da compra do Lite com 1 clique.</TabsContent>}
-        <TabsContent value="NEW_CARD"><CardForm amount={price * 100} ready={ready} contactProvided={front} /></TabsContent>
+        <TabsContent value="NEW_CARD"><CardForm amount={price * 100} ready={ready} contactProvided={guest} /></TabsContent>
       </Tabs>
       {method !== "PIX" && max > 1 && <label>Parcelas no cartão
         <select className="mt-1 block min-h-11 w-full rounded-control border border-input px-3"
@@ -177,7 +184,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
         </select>
       </label>}
       {installments > 1 && <p role="status">As taxas de parcelamento serão somadas ao valor indicado.</p>}
-      {plan && method !== "PIX" && <p>Renovação automática a cada {plans[plan].period}. Cancele quando quiser em Minha conta.</p>}
+      {plan && method !== "PIX" && <p>Renovação automática de R$ {plans[plan].price} a cada {plans[plan].period}. Cancele quando quiser em Minha conta.</p>}
     </fieldset>
     <Verification key={attempt} onToken={setVerification} />
     {error && <p role="alert" className="text-danger">{error}</p>}

@@ -1,6 +1,7 @@
 export type OrderStatus = {
+  orderId?: string
   status: string
-  nextStep?: "OTO" | "CHECK_EMAIL" | null
+  nextStep?: "OTO" | "APP" | "CHECK_EMAIL" | null
   autoLogin?: boolean
   trackingEventId?: string
 }

@@ -1,4 +1,4 @@
-import { and, eq, gt, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   createDb,
@@ -17,6 +17,7 @@ import {
   normalizeRecipientEmail,
   renderE2Abandonment1hEmail,
   renderE3Abandonment24hEmail,
+  renderE4DownsellBridgeDay3Email,
   renderE5UpgradeDay2Email,
   renderE6UpgradeDay6Email,
   UNSUBSCRIBED_TEMPLATE_KEY,
@@ -35,6 +36,8 @@ export const E2_MIN_AGE_MS = 1 * HOUR_MS;
 export const E2_MAX_AGE_MS = 24 * HOUR_MS;
 export const E3_MIN_AGE_MS = 24 * HOUR_MS;
 export const E3_MAX_AGE_MS = 14 * DAY_MS;
+export const E4_MIN_AGE_MS = 3 * DAY_MS;
+export const E4_MAX_AGE_MS = 14 * DAY_MS;
 export const E5_MIN_AGE_MS = 2 * DAY_MS;
 export const E5_MAX_AGE_MS = 6 * DAY_MS;
 export const E6_MIN_AGE_MS = 6 * DAY_MS;
@@ -42,8 +45,11 @@ export const E6_MAX_AGE_MS = 14 * DAY_MS;
 
 export const TEMPLATE_E2_ABANDON_1H = "E2_ABANDON_1H";
 export const TEMPLATE_E3_ABANDON_24H = "E3_ABANDON_24H";
+export const TEMPLATE_E4_DOWNSELL_BRIDGE = "E4_DOWNSELL_BRIDGE";
 export const TEMPLATE_E5_LITE_UPGRADE_D2 = "E5_LITE_UPGRADE_D2";
 export const TEMPLATE_E6_LITE_UPGRADE_D6 = "E6_LITE_UPGRADE_D6";
+
+const PAGE_SIZE = 200;
 
 export interface LifecycleCronOptions {
   fetchImpl?: FetchLike;
@@ -55,6 +61,7 @@ export interface LifecycleCronResult {
   sent: {
     E2: number;
     E3: number;
+    E4: number;
     E5: number;
     E6: number;
   };
@@ -306,10 +313,11 @@ export async function runLifecycleCron(
     "",
   );
   const checkoutUrl = `${baseUrl}/checkout`;
+  const liteOfferUrl = `${baseUrl}/?utm_source=email&utm_medium=lifecycle&utm_campaign=e4_downsell_bridge`;
   const upgradeUrl = `${baseUrl}/app`;
 
   const result: LifecycleCronResult = {
-    sent: { E2: 0, E3: 0, E5: 0, E6: 0 },
+    sent: { E2: 0, E3: 0, E4: 0, E5: 0, E6: 0 },
     skippedDuplicate: 0,
     skippedUnsubscribed: 0,
     failed: 0,
@@ -317,39 +325,30 @@ export async function runLifecycleCron(
 
   // -------------------------------------------------------------------------
   // 1. E2 (+1h) e E3 (+24h) — Abandono de Quiz completo e Checkout PENDING
+  //    (LEFT JOIN em user evita carregar a tabela `user` inteira em memória)
   // -------------------------------------------------------------------------
   const paidOrders = await db
     .select({
       customerEmail: orders.customerEmail,
-      userId: orders.userId,
+      userEmail: user.email,
     })
     .from(orders)
+    .leftJoin(user, eq(user.id, orders.userId))
     .where(and(eq(orders.status, "PAID"), eq(orders.refundStatus, "NONE")));
 
   const paidEmails = new Set<string>();
-  const paidUserIds = new Set<string>();
   for (const row of paidOrders) {
     if (row.customerEmail?.trim()) {
       paidEmails.add(normalizeRecipientEmail(row.customerEmail));
     }
-    if (row.userId) {
-      paidUserIds.add(row.userId);
-    }
-  }
-  if (paidUserIds.size > 0) {
-    const allUsers = await db
-      .select({ id: user.id, email: user.email })
-      .from(user);
-    for (const u of allUsers) {
-      if (paidUserIds.has(u.id)) {
-        paidEmails.add(normalizeRecipientEmail(u.email));
-      }
+    if (row.userEmail?.trim()) {
+      paidEmails.add(normalizeRecipientEmail(row.userEmail));
     }
   }
 
   const candidatesByEmail = new Map<string, AbandonmentCandidate>();
 
-  // 1a. Quiz completo sem pedido pago
+  // 1a. Quiz Funil A completo sem pedido pago
   const completedQuizzes = await db
     .select({
       email: quizSessions.email,
@@ -360,6 +359,7 @@ export async function runLifecycleCron(
     .from(quizSessions)
     .where(
       and(
+        eq(quizSessions.funnel, "FUNNEL_A"),
         isNotNull(quizSessions.email),
         isNotNull(quizSessions.computedPreviewJson),
         isNull(quizSessions.convertedUserId),
@@ -476,102 +476,202 @@ export async function runLifecycleCron(
   }
 
   // -------------------------------------------------------------------------
-  // 2. E5 (Dia 2) e E6 (Dia 6) — Usuários LITE sem PRO ativo
+  // 2. E4 (Dia 3) — Downsell Ponte para leads SAAS_EXPRESS sem compra PRO
   // -------------------------------------------------------------------------
-  const liteUsers = await db
-    .select({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      userCreatedAt: user.createdAt,
-    })
-    .from(entitlements)
-    .innerJoin(user, eq(user.id, entitlements.userId))
-    .where(
-      and(
-        eq(entitlements.tier, "LITE"),
-        or(
-          isNull(entitlements.proExpiresAt),
-          lte(entitlements.proExpiresAt, nowMs),
+  const activeProEmails = new Set<string>(paidEmails);
+  let proOffset = 0;
+  while (true) {
+    const proBatch = await db
+      .select({ email: user.email })
+      .from(entitlements)
+      .innerJoin(user, eq(user.id, entitlements.userId))
+      .where(
+        and(
+          eq(entitlements.tier, "PRO"),
+          gt(entitlements.proExpiresAt, nowMs),
         ),
-      ),
-    );
+      )
+      .orderBy(asc(user.id))
+      .limit(PAGE_SIZE)
+      .offset(proOffset);
 
-  // Determina a data de compra (paidAt mais antigo) de cada usuário LITE
-  const litePaidOrders = await db
-    .select({
-      userId: orders.userId,
-      paidAt: orders.paidAt,
-      createdAt: orders.createdAt,
-    })
-    .from(orders)
-    .where(
-      and(
-        eq(orders.status, "PAID"),
-        eq(orders.refundStatus, "NONE"),
-        isNotNull(orders.userId),
-      ),
-    );
-
-  const earliestPaidAtByUser = new Map<string, number>();
-  for (const row of litePaidOrders) {
-    if (!row.userId) continue;
-    const ts = row.paidAt ?? row.createdAt;
-    const current = earliestPaidAtByUser.get(row.userId);
-    if (current === undefined || ts < current) {
-      earliestPaidAtByUser.set(row.userId, ts);
+    for (const row of proBatch) {
+      if (row.email?.trim()) {
+        activeProEmails.add(normalizeRecipientEmail(row.email));
+      }
     }
+    if (proBatch.length < PAGE_SIZE) break;
+    proOffset += PAGE_SIZE;
   }
 
-  for (const liteUser of liteUsers) {
-    const normalizedEmail = normalizeRecipientEmail(liteUser.email);
-    const referenceMs =
-      earliestPaidAtByUser.get(liteUser.userId) ??
-      liteUser.userCreatedAt.getTime();
-    const ageMs = nowMs - referenceMs;
+  const expressCandidates = new Map<string, { email: string; name: string | null }>();
+  let expressOffset = 0;
+  while (true) {
+    const batch = await db
+      .select({
+        email: quizSessions.email,
+        answersJson: quizSessions.answersJson,
+        computedPreviewJson: quizSessions.computedPreviewJson,
+      })
+      .from(quizSessions)
+      .where(
+        and(
+          eq(quizSessions.funnel, "SAAS_EXPRESS"),
+          isNotNull(quizSessions.email),
+          isNull(quizSessions.convertedUserId),
+          lte(quizSessions.createdAt, nowMs - E4_MIN_AGE_MS),
+          gt(quizSessions.createdAt, nowMs - E4_MAX_AGE_MS),
+        ),
+      )
+      .orderBy(asc(quizSessions.id))
+      .limit(PAGE_SIZE)
+      .offset(expressOffset);
 
-    if (ageMs < E5_MIN_AGE_MS || ageMs >= E6_MAX_AGE_MS) {
-      continue;
+    for (const lead of batch) {
+      if (!lead.email?.trim()) continue;
+      const normalized = normalizeRecipientEmail(lead.email);
+      if (activeProEmails.has(normalized)) continue;
+      if (!expressCandidates.has(normalized)) {
+        const meta = extractQuizPreviewMetadata(
+          lead.answersJson,
+          lead.computedPreviewJson,
+        );
+        expressCandidates.set(normalized, { email: normalized, name: meta.name });
+      }
     }
+    if (batch.length < PAGE_SIZE) break;
+    expressOffset += PAGE_SIZE;
+  }
 
-    if (await isEmailUnsubscribed(db, normalizedEmail)) {
+  for (const lead of expressCandidates.values()) {
+    if (await isEmailUnsubscribed(db, lead.email)) {
       result.skippedUnsubscribed += 1;
       continue;
     }
 
-    // E5 (Dia 2 até <Dia 6)
-    if (ageMs >= E5_MIN_AGE_MS && ageMs < E5_MAX_AGE_MS) {
-      const outcome = await dispatchLifecycleEmail(db, env, fetchImpl, {
-        recipientKey: liteUser.userId,
-        templateKey: TEMPLATE_E5_LITE_UPGRADE_D2,
-        to: normalizedEmail,
-        nowMs,
-        render: (unsubscribeUrl) =>
-          renderE5UpgradeDay2Email({
-            recipientName: liteUser.name,
-            upgradeUrl,
-            unsubscribeUrl,
-          }),
-      });
-      tally(result, "E5", outcome);
+    const outcome = await dispatchLifecycleEmail(db, env, fetchImpl, {
+      recipientKey: emailRecipientKey(lead.email),
+      templateKey: TEMPLATE_E4_DOWNSELL_BRIDGE,
+      to: lead.email,
+      nowMs,
+      render: (unsubscribeUrl) =>
+        renderE4DownsellBridgeDay3Email({
+          recipientName: lead.name,
+          liteOfferUrl,
+          unsubscribeUrl,
+        }),
+    });
+    tally(result, "E4", outcome);
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. E5 (Dia 2) e E6 (Dia 6) — Usuários LITE sem PRO ativo (paginado)
+  // -------------------------------------------------------------------------
+  let liteOffset = 0;
+  while (true) {
+    const liteUsers = await db
+      .select({
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        userCreatedAt: user.createdAt,
+      })
+      .from(entitlements)
+      .innerJoin(user, eq(user.id, entitlements.userId))
+      .where(
+        and(
+          eq(entitlements.tier, "LITE"),
+          or(
+            isNull(entitlements.proExpiresAt),
+            lte(entitlements.proExpiresAt, nowMs),
+          ),
+        ),
+      )
+      .orderBy(asc(user.id))
+      .limit(PAGE_SIZE)
+      .offset(liteOffset);
+
+    if (liteUsers.length === 0) break;
+
+    const batchUserIds = liteUsers.map((u) => u.userId);
+    const litePaidOrders = await db
+      .select({
+        userId: orders.userId,
+        paidAt: orders.paidAt,
+        createdAt: orders.createdAt,
+      })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.status, "PAID"),
+          eq(orders.refundStatus, "NONE"),
+          inArray(orders.userId, batchUserIds),
+        ),
+      );
+
+    const earliestPaidAtByUser = new Map<string, number>();
+    for (const row of litePaidOrders) {
+      if (!row.userId) continue;
+      const ts = row.paidAt ?? row.createdAt;
+      const current = earliestPaidAtByUser.get(row.userId);
+      if (current === undefined || ts < current) {
+        earliestPaidAtByUser.set(row.userId, ts);
+      }
     }
 
-    // E6 (Dia 6 até <Dia 14)
-    if (ageMs >= E6_MIN_AGE_MS && ageMs < E6_MAX_AGE_MS) {
-      const outcome = await dispatchLifecycleEmail(db, env, fetchImpl, {
-        recipientKey: liteUser.userId,
-        templateKey: TEMPLATE_E6_LITE_UPGRADE_D6,
-        to: normalizedEmail,
-        nowMs,
-        render: (unsubscribeUrl) =>
-          renderE6UpgradeDay6Email({
-            recipientName: liteUser.name,
-            upgradeUrl,
-            unsubscribeUrl,
-          }),
-      });
-      tally(result, "E6", outcome);
+    for (const liteUser of liteUsers) {
+      const normalizedEmail = normalizeRecipientEmail(liteUser.email);
+      const referenceMs =
+        earliestPaidAtByUser.get(liteUser.userId) ??
+        liteUser.userCreatedAt.getTime();
+      const ageMs = nowMs - referenceMs;
+
+      if (ageMs < E5_MIN_AGE_MS || ageMs >= E6_MAX_AGE_MS) {
+        continue;
+      }
+
+      if (await isEmailUnsubscribed(db, normalizedEmail)) {
+        result.skippedUnsubscribed += 1;
+        continue;
+      }
+
+      // E5 (Dia 2 até <Dia 6)
+      if (ageMs >= E5_MIN_AGE_MS && ageMs < E5_MAX_AGE_MS) {
+        const outcome = await dispatchLifecycleEmail(db, env, fetchImpl, {
+          recipientKey: liteUser.userId,
+          templateKey: TEMPLATE_E5_LITE_UPGRADE_D2,
+          to: normalizedEmail,
+          nowMs,
+          render: (unsubscribeUrl) =>
+            renderE5UpgradeDay2Email({
+              recipientName: liteUser.name,
+              upgradeUrl,
+              unsubscribeUrl,
+            }),
+        });
+        tally(result, "E5", outcome);
+      }
+
+      // E6 (Dia 6 até <Dia 14)
+      if (ageMs >= E6_MIN_AGE_MS && ageMs < E6_MAX_AGE_MS) {
+        const outcome = await dispatchLifecycleEmail(db, env, fetchImpl, {
+          recipientKey: liteUser.userId,
+          templateKey: TEMPLATE_E6_LITE_UPGRADE_D6,
+          to: normalizedEmail,
+          nowMs,
+          render: (unsubscribeUrl) =>
+            renderE6UpgradeDay6Email({
+              recipientName: liteUser.name,
+              upgradeUrl,
+              unsubscribeUrl,
+            }),
+        });
+        tally(result, "E6", outcome);
+      }
     }
+
+    if (liteUsers.length < PAGE_SIZE) break;
+    liteOffset += PAGE_SIZE;
   }
 
   return result;

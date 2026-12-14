@@ -26,6 +26,10 @@ import {
 import type { FetchLike } from "../lib/millionsend";
 import { provisionAfterPaidOrder } from "../lib/provisioning";
 import { runInWaitUntil, sendMetaCapiEvent } from "../lib/tracking-capi";
+import {
+  resolveGooglePurchaseEventName,
+  sendGoogleConversionOnce,
+} from "../lib/tracking-google";
 import { verifyTurnstileToken } from "../lib/turnstile";
 import {
   createWooviClient,
@@ -113,6 +117,33 @@ const OTO_PLANS = {
 } as const;
 
 export type OtoPlanKey = keyof typeof OTO_PLANS;
+
+export const SAAS_PLANS = {
+  SAAS_ANNUAL_397: {
+    amountCents: 39700,
+    orderKind: "SAAS_DIRECT",
+    orderKindWithBump: "SAAS_ANNUAL_PLUS_BUMP",
+    cycle: "ANNUALLY" as const,
+    maxInstallments: 12,
+    allowsPix: true,
+    contentId: "saas_annual",
+    description: "ImóvelBlindado 2027 — Plano Pro Anual",
+    descriptionWithBump: "ImóvelBlindado 2027 — Plano Pro Anual + Kit Blindagem",
+  },
+  SAAS_MONTHLY_49: {
+    amountCents: 4900,
+    orderKind: "SAAS_MONTHLY",
+    orderKindWithBump: "SAAS_MONTHLY_PLUS_BUMP",
+    cycle: "MONTHLY" as const,
+    maxInstallments: 1,
+    allowsPix: false,
+    contentId: "saas_monthly",
+    description: "ImóvelBlindado 2027 — Plano Pro Mensal",
+    descriptionWithBump: "ImóvelBlindado 2027 — Plano Pro Mensal + Kit Blindagem",
+  },
+} as const;
+
+export type SaasPlanKey = keyof typeof SAAS_PLANS;
 
 export interface CheckoutRouteDeps {
   createAbacatePay?: (env: Env) => AbacatePayClient;
@@ -499,6 +530,11 @@ export function createCheckoutRoutes(
       quizRow?.fbc ||
       cookies.get("_fbc") ||
       null;
+    const gclid =
+      (typeof body.gclid === "string" ? body.gclid.trim() : null) ||
+      quizRow?.gclid ||
+      cookies.get("ib_gclid") ||
+      null;
     const eventSourceUrl =
       (typeof body.eventSourceUrl === "string"
         ? body.eventSourceUrl.trim()
@@ -532,7 +568,7 @@ export function createCheckoutRoutes(
       utmTerm: quizRow?.utmTerm ?? null,
       fbp,
       fbc,
-      gclid: quizRow?.gclid ?? null,
+      gclid,
       clientIpAddress: clientIp ?? null,
       clientUserAgent: userAgent ?? null,
       eventSourceUrl,
@@ -630,6 +666,30 @@ export function createCheckoutRoutes(
             fetchImpl,
           ),
         );
+
+        if (gclid) {
+          runInWaitUntil(
+            c,
+            sendGoogleConversionOnce(
+              db,
+              c.env,
+              {
+                eventName: resolveGooglePurchaseEventName(orderKind),
+                claimKey: `order:${orderId}`,
+                gclid,
+                conversionTimeMs: nowMs,
+                conversionValue: amountCents / 100,
+                orderId,
+                userData: {
+                  email: customerEmail,
+                  phone: customerPhone,
+                },
+              },
+              fetchImpl,
+              nowMs,
+            ),
+          );
+        }
 
         const autoLogin = provisioned.userCreated;
         if (autoLogin) {
@@ -739,11 +799,19 @@ export function createCheckoutRoutes(
       c.header("Set-Cookie", createdSession.setCookie, { append: true });
     }
 
+    const paidNextStep =
+      order.funnel === "FUNNEL_B"
+        ? autoLogin
+          ? "APP"
+          : "CHECK_EMAIL"
+        : autoLogin
+          ? "OTO"
+          : "CHECK_EMAIL";
+
     return c.json({
       orderId: order.id,
       status: order.status,
-      nextStep:
-        order.status === "PAID" ? (autoLogin ? "OTO" : "CHECK_EMAIL") : null,
+      nextStep: order.status === "PAID" ? paidNextStep : null,
       autoLogin,
       trackingEventId: order.trackingEventId,
     });
@@ -876,6 +944,10 @@ export function createCheckoutRoutes(
       (typeof body.fbc === "string" ? body.fbc.trim() : null) ||
       cookies.get("_fbc") ||
       null;
+    const gclid =
+      (typeof body.gclid === "string" ? body.gclid.trim() : null) ||
+      cookies.get("ib_gclid") ||
+      null;
     const eventSourceUrl =
       (typeof body.eventSourceUrl === "string"
         ? body.eventSourceUrl.trim()
@@ -929,6 +1001,7 @@ export function createCheckoutRoutes(
       customerPhone: null,
       fbp,
       fbc,
+      gclid,
       clientIpAddress: clientIp ?? null,
       clientUserAgent: userAgent ?? null,
       eventSourceUrl,
@@ -1119,6 +1192,29 @@ export function createCheckoutRoutes(
       ),
     );
 
+    if (gclid) {
+      runInWaitUntil(
+        c,
+        sendGoogleConversionOnce(
+          db,
+          c.env,
+          {
+            eventName: "Purchase_Pro",
+            claimKey: `order:${orderId}`,
+            gclid,
+            conversionTimeMs: nowMs,
+            conversionValue: planConfig.amountCents / 100,
+            orderId,
+            userData: {
+              email: authUser.email,
+            },
+          },
+          fetchImpl,
+          nowMs,
+        ),
+      );
+    }
+
     return c.json({
       orderId,
       status: "PAID",
@@ -1245,6 +1341,10 @@ export function createCheckoutRoutes(
       (typeof body.fbc === "string" ? body.fbc.trim() : null) ||
       cookies.get("_fbc") ||
       null;
+    const gclid =
+      (typeof body.gclid === "string" ? body.gclid.trim() : null) ||
+      cookies.get("ib_gclid") ||
+      null;
     const eventSourceUrl =
       (typeof body.eventSourceUrl === "string"
         ? body.eventSourceUrl.trim()
@@ -1277,6 +1377,7 @@ export function createCheckoutRoutes(
       customerPhone: null,
       fbp,
       fbc,
+      gclid,
       clientIpAddress: clientIp ?? null,
       clientUserAgent: userAgent ?? null,
       eventSourceUrl,
@@ -1595,7 +1696,7 @@ export function createCheckoutRoutes(
     const utmTerm = pickStr(tracking.utmTerm, tracking.utm_term);
     const fbp = pickStr(tracking.fbp, body.fbp, cookies.get("_fbp"));
     const fbc = pickStr(tracking.fbc, body.fbc, cookies.get("_fbc"));
-    const gclid = pickStr(tracking.gclid, body.gclid);
+    const gclid = pickStr(tracking.gclid, body.gclid, cookies.get("ib_gclid"));
     const eventSourceUrl = pickStr(
       tracking.eventSourceUrl,
       body.eventSourceUrl,
@@ -1761,12 +1862,565 @@ export function createCheckoutRoutes(
           ? "CANCELLED"
           : "PENDING_APPROVAL";
 
+    let latestOrderId: string | null = null;
+    if (sub.userId && isPaidActive) {
+      const latestOrder = (
+        await db
+          .select({ id: orders.id })
+          .from(orders)
+          .where(
+            and(
+              eq(orders.userId, sub.userId),
+              eq(orders.provider, "WOOVI"),
+              eq(orders.status, "PAID"),
+            ),
+          )
+          .orderBy(desc(orders.paidAt), desc(orders.createdAt))
+          .limit(1)
+      )[0];
+      latestOrderId = latestOrder?.id ?? null;
+    }
+
     return c.json({
       subscriptionId: sub.id,
+      orderId: latestOrderId,
       status: normalizedStatus,
       paid: isPaidActive,
       proExpiresAt,
       autoLogin,
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // POST /api/checkout/saas (IB-026 — Funil B: SAAS_ANNUAL_397 | SAAS_MONTHLY_49 + bump)
+  // -------------------------------------------------------------------------
+  routes.post("/api/checkout/saas", async (c) => {
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await c.req.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return c.json(
+          { code: "VALIDATION_ERROR", issues: ["Corpo JSON inválido"] },
+          400,
+        );
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return c.json(
+        { code: "VALIDATION_ERROR", issues: ["JSON inválido"] },
+        400,
+      );
+    }
+
+    const clientIp = getClientIp(c.req.raw.headers);
+    const userAgent = c.req.header("user-agent") ?? undefined;
+    const turnstileToken =
+      typeof body.turnstileToken === "string"
+        ? body.turnstileToken
+        : c.req.header("cf-turnstile-response");
+
+    const turnstile = await verifyTurnstileToken(
+      turnstileToken,
+      clientIp,
+      c.env.TURNSTILE_SECRET_KEY,
+      c.env,
+      fetchImpl,
+    );
+    if (!turnstile.ok) {
+      return c.json(
+        {
+          code: "TURNSTILE_FAILED",
+          errorCodes: turnstile.errorCodes ?? ["verification-failed"],
+        },
+        400,
+      );
+    }
+
+    const issues: string[] = [];
+    const planKey = body.plan as SaasPlanKey;
+    if (typeof planKey !== "string" || !(planKey in SAAS_PLANS)) {
+      issues.push("plan deve ser SAAS_ANNUAL_397 ou SAAS_MONTHLY_49");
+    }
+
+    const rawMethod = body.method ?? body.paymentMethod;
+    if (rawMethod !== "CARD" && rawMethod !== "PIX") {
+      issues.push("method deve ser CARD ou PIX");
+    }
+
+    const planConfig = planKey in SAAS_PLANS ? SAAS_PLANS[planKey] : undefined;
+    if (planConfig && rawMethod === "PIX" && !planConfig.allowsPix) {
+      issues.push(
+        "Plano mensal não aceita Pix avulso; utilize CARD ou /api/checkout/pix-auto",
+      );
+    }
+
+    const includeBump = body.bump === true || body.includeBump === true;
+    const cardObj =
+      body.card && typeof body.card === "object" && !Array.isArray(body.card)
+        ? (body.card as Record<string, unknown>)
+        : undefined;
+
+    const installmentsRaw =
+      cardObj?.installments ?? body.installments ?? 1;
+    const installments = rawMethod === "PIX" ? 1 : Number(installmentsRaw);
+    if (planConfig) {
+      if (
+        !Number.isInteger(installments) ||
+        installments < 1 ||
+        installments > planConfig.maxInstallments
+      ) {
+        issues.push(
+          planConfig.maxInstallments === 1
+            ? `Parcelamento não permitido para ${planKey} (use 1x)`
+            : `installments deve ser inteiro entre 1 e ${planConfig.maxInstallments}`,
+        );
+      }
+    }
+
+    const customerRaw = body.customer as Record<string, unknown> | undefined;
+    const customerName =
+      typeof customerRaw?.name === "string" ? customerRaw.name.trim() : "";
+    const customerEmail =
+      typeof customerRaw?.email === "string"
+        ? customerRaw.email.trim().toLowerCase()
+        : "";
+    const customerPhone =
+      typeof customerRaw?.phone === "string"
+        ? customerRaw.phone.trim()
+        : undefined;
+    const customerTaxId =
+      typeof customerRaw?.taxId === "string"
+        ? customerRaw.taxId.trim()
+        : undefined;
+
+    if (!customerName) {
+      issues.push("customer.name é obrigatório");
+    }
+    if (!customerEmail || !customerEmail.includes("@")) {
+      issues.push("customer.email inválido");
+    }
+
+    const cardSingleUseToken = (
+      (typeof cardObj?.cardToken === "string" ? cardObj.cardToken : "") ||
+      (typeof cardObj?.token === "string" ? cardObj.token : "") ||
+      (typeof body.cardSingleUseToken === "string"
+        ? body.cardSingleUseToken
+        : "")
+    ).trim();
+
+    if (rawMethod === "CARD" && !cardSingleUseToken) {
+      issues.push("card.cardToken (ou cardSingleUseToken) é obrigatório para CARD");
+    }
+
+    if (issues.length > 0 || !planConfig) {
+      return c.json({ code: "VALIDATION_ERROR", issues }, 400);
+    }
+
+    const validPaymentMethod: "CARD" | "PIX" =
+      rawMethod === "CARD" ? "CARD" : "PIX";
+
+    const db = createDb(c.env.DB);
+    const nowMs = now();
+    const idempotencyKey =
+      c.req.header("idempotency-key")?.trim() ||
+      (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) ||
+      crypto.randomUUID();
+
+    // Idempotência (mesma regra anti-takeover do checkout Front)
+    const existingOrder = (
+      await db
+        .select()
+        .from(orders)
+        .where(eq(orders.idempotencyKey, idempotencyKey))
+        .limit(1)
+    )[0];
+
+    if (existingOrder) {
+      const ownsOrder = await verifySignedOrderCookie(
+        c.env,
+        c.req.raw.headers.get("cookie"),
+        existingOrder.id,
+      );
+      if (!ownsOrder) {
+        return c.json({ code: "IDEMPOTENCY_KEY_CONFLICT" }, 409);
+      }
+      if (existingOrder.status === "PAID" && existingOrder.userId) {
+        const autoLogin = await orderOwnsFreshAccount(db, existingOrder);
+        if (autoLogin) {
+          const createdSession = await createSessionForUser(
+            c.env,
+            existingOrder.userId,
+            { ipAddress: clientIp, userAgent },
+          );
+          c.header("Set-Cookie", createdSession.setCookie, { append: true });
+        }
+        return c.json({
+          orderId: existingOrder.id,
+          status: "PAID",
+          nextStep: autoLogin ? "APP" : "CHECK_EMAIL",
+          autoLogin,
+          trackingEventId: existingOrder.trackingEventId,
+        });
+      }
+      return c.json({
+        orderId: existingOrder.id,
+        status: existingOrder.status,
+        nextStep: null,
+        trackingEventId: existingOrder.trackingEventId,
+      });
+    }
+
+    // Cálculo estritamente server-side
+    const amountCents =
+      planConfig.amountCents + (includeBump ? BUMP_PRICE_CENTS : 0);
+    const orderKind = includeBump
+      ? planConfig.orderKindWithBump
+      : planConfig.orderKind;
+    const description = includeBump
+      ? planConfig.descriptionWithBump
+      : planConfig.description;
+    const orderId = crypto.randomUUID();
+    const trackingEventId = crypto.randomUUID();
+
+    const cookies = parseCookieMap(c.req.raw.headers.get("cookie"));
+    const bodyLeadId =
+      (typeof body.leadId === "string" && body.leadId.trim()) ||
+      (typeof body.quizSessionId === "string" && body.quizSessionId.trim()) ||
+      null;
+    const leadSessionId =
+      bodyLeadId ||
+      cookies.get("ib_lead")?.trim() ||
+      cookies.get("ib_quiz")?.trim() ||
+      null;
+
+    let leadRow: typeof quizSessions.$inferSelect | undefined;
+    if (leadSessionId) {
+      leadRow = (
+        await db
+          .select()
+          .from(quizSessions)
+          .where(eq(quizSessions.id, leadSessionId))
+          .limit(1)
+      )[0];
+      if (
+        leadRow &&
+        !bodyLeadId &&
+        leadRow.email &&
+        leadRow.email.trim().toLowerCase() !== customerEmail
+      ) {
+        leadRow = undefined;
+      }
+    }
+
+    const tracking =
+      body.tracking &&
+      typeof body.tracking === "object" &&
+      !Array.isArray(body.tracking)
+        ? (body.tracking as Record<string, unknown>)
+        : {};
+    const pickStr = (...vals: unknown[]): string | null => {
+      for (const v of vals) {
+        if (typeof v === "string" && v.trim()) return v.trim();
+      }
+      return null;
+    };
+
+    const utmSource = pickStr(
+      tracking.utm_source,
+      tracking.utmSource,
+      leadRow?.utmSource,
+    );
+    const utmMedium = pickStr(
+      tracking.utm_medium,
+      tracking.utmMedium,
+      leadRow?.utmMedium,
+    );
+    const utmCampaign = pickStr(
+      tracking.utm_campaign,
+      tracking.utmCampaign,
+      leadRow?.utmCampaign,
+    );
+    const utmContent = pickStr(
+      tracking.utm_content,
+      tracking.utmContent,
+      leadRow?.utmContent,
+    );
+    const utmTerm = pickStr(
+      tracking.utm_term,
+      tracking.utmTerm,
+      leadRow?.utmTerm,
+    );
+    const fbp = pickStr(
+      tracking.fbp,
+      body.fbp,
+      leadRow?.fbp,
+      cookies.get("_fbp"),
+    );
+    const fbc = pickStr(
+      tracking.fbc,
+      body.fbc,
+      leadRow?.fbc,
+      cookies.get("_fbc"),
+    );
+    const gclid = pickStr(
+      tracking.gclid,
+      body.gclid,
+      leadRow?.gclid,
+      cookies.get("ib_gclid"),
+    );
+    const eventSourceUrl = pickStr(
+      tracking.eventSourceUrl,
+      body.eventSourceUrl,
+      c.req.header("referer"),
+    );
+
+    await db.insert(orders).values({
+      id: orderId,
+      userId: null,
+      quizSessionId: leadRow ? leadRow.id : null,
+      funnel: "FUNNEL_B",
+      orderKind,
+      provider: "ABACATEPAY",
+      providerChargeId: null,
+      paymentMethod: validPaymentMethod,
+      installments,
+      amountCents,
+      status: "PENDING",
+      refundStatus: "NONE",
+      refundedAt: null,
+      trackingEventId,
+      idempotencyKey,
+      customerName,
+      customerEmail,
+      customerPhone: customerPhone ?? null,
+      utmSource,
+      utmMedium,
+      utmCampaign,
+      utmContent,
+      utmTerm,
+      fbp,
+      fbc,
+      gclid,
+      clientIpAddress: clientIp ?? null,
+      clientUserAgent: userAgent ?? null,
+      eventSourceUrl,
+      createdAt: nowMs,
+      paidAt: null,
+    });
+
+    const abacatePay = makeAbacatePay(c.env);
+
+    // Cookie assinado de posse do pedido (polling Pix e replay idempotente)
+    c.header("Set-Cookie", await buildSignedOrderCookie(c.env, orderId), {
+      append: true,
+    });
+
+    if (validPaymentMethod === "CARD") {
+      const encKey = resolveEncryptionKey(c.env);
+      const charge = await abacatePay.createCardCharge({
+        amountCents,
+        token: cardSingleUseToken,
+        installmentCount: installments,
+        passFeesToCustomer: installments > 1,
+        customer: {
+          name: customerName,
+          email: customerEmail,
+          ...(customerTaxId ? { taxId: customerTaxId } : {}),
+          ...(customerPhone ? { cellphone: customerPhone } : {}),
+        },
+        description,
+        externalId: orderId,
+        metadata: {
+          orderId,
+          orderKind,
+          plan: planKey,
+          ...(leadRow ? { leadId: leadRow.id } : {}),
+        },
+      });
+
+      if (charge.status === "APPROVED" || charge.status === "PAID") {
+        await db
+          .update(orders)
+          .set({
+            status: "PAID",
+            paidAt: nowMs,
+            providerChargeId: charge.id,
+          })
+          .where(eq(orders.id, orderId));
+
+        const provisioned = await provisionAfterPaidOrder(db, c.env, orderId, {
+          now,
+        });
+
+        let savedPmId: string | null = null;
+        if (charge.cardToken) {
+          savedPmId = crypto.randomUUID();
+          const encrypted = await encryptCardToken(charge.cardToken, encKey);
+          await db.insert(paymentMethods).values({
+            id: savedPmId,
+            userId: provisioned.userId,
+            provider: "ABACATEPAY",
+            encryptedCardToken: encrypted,
+            brand: charge.brand ?? null,
+            last4: charge.last4 ?? null,
+            createdAt: nowMs,
+          });
+        }
+
+        // Assinatura CARD_TOKEN_CRON (renovada pelo cron IB-025 usando apenas o valor do plano, sem o bump)
+        if (provisioned.proExpiresAt !== null) {
+          const subscriptionId = crypto.randomUUID();
+          await db.insert(subscriptions).values({
+            id: subscriptionId,
+            userId: provisioned.userId,
+            provider: "ABACATEPAY",
+            providerSubId: `cardtoken:${subscriptionId}`,
+            paymentMethodId: savedPmId,
+            billingMethod: "CARD_TOKEN_CRON",
+            cycle: planConfig.cycle,
+            planKey,
+            status: "ACTIVE",
+            autoRenew: savedPmId ? 1 : 0,
+            amountCents: planConfig.amountCents,
+            renewalNoticeSentAt: null,
+            renewalAttempts: 0,
+            nextRetryAt: null,
+            currentPeriodEnd: provisioned.proExpiresAt,
+            createdAt: nowMs,
+            updatedAt: nowMs,
+          });
+        }
+
+        runInWaitUntil(
+          c,
+          sendMetaCapiEvent(
+            c.env,
+            {
+              eventName: "Purchase",
+              eventId: trackingEventId,
+              eventSourceUrl,
+              userData: {
+                email: customerEmail,
+                phone: customerPhone,
+                name: customerName,
+                clientIpAddress: clientIp,
+                clientUserAgent: userAgent,
+                fbp,
+                fbc,
+              },
+              customData: {
+                currency: "BRL",
+                value: amountCents / 100,
+                contentIds: includeBump
+                  ? [planConfig.contentId, "bump_kit"]
+                  : [planConfig.contentId],
+              },
+            },
+            fetchImpl,
+          ),
+        );
+
+        if (gclid) {
+          runInWaitUntil(
+            c,
+            sendGoogleConversionOnce(
+              db,
+              c.env,
+              {
+                eventName: "Purchase_Pro",
+                claimKey: `order:${orderId}`,
+                gclid,
+                conversionTimeMs: nowMs,
+                conversionValue: amountCents / 100,
+                orderId,
+                userData: {
+                  email: customerEmail,
+                  phone: customerPhone,
+                },
+              },
+              fetchImpl,
+              nowMs,
+            ),
+          );
+        }
+
+        const autoLogin = provisioned.userCreated;
+        if (autoLogin) {
+          const createdSession = await createSessionForUser(
+            c.env,
+            provisioned.userId,
+            { ipAddress: clientIp, userAgent },
+          );
+          c.header("Set-Cookie", createdSession.setCookie, { append: true });
+        }
+
+        return c.json({
+          orderId,
+          status: "PAID",
+          nextStep: autoLogin ? "APP" : "CHECK_EMAIL",
+          autoLogin,
+          proExpiresAt: provisioned.proExpiresAt,
+          trackingEventId,
+        });
+      }
+
+      await db
+        .update(orders)
+        .set({
+          status: charge.status === "FAILED" ? "FAILED" : "PENDING",
+          providerChargeId: charge.id,
+        })
+        .where(eq(orders.id, orderId));
+
+      return c.json(
+        {
+          code: "PAYMENT_NOT_APPROVED",
+          orderId,
+          status: charge.status,
+          trackingEventId,
+        },
+        402,
+      );
+    }
+
+    // PIX avulso (somente SAAS_ANNUAL_397)
+    const pix = await abacatePay.createPixCharge({
+      amountCents,
+      description,
+      expiresInSeconds: 900,
+      externalId: orderId,
+      customer: {
+        name: customerName,
+        email: customerEmail,
+        ...(customerTaxId ? { taxId: customerTaxId } : {}),
+        ...(customerPhone ? { cellphone: customerPhone } : {}),
+      },
+      metadata: {
+        orderId,
+        orderKind,
+        plan: planKey,
+        ...(leadRow ? { leadId: leadRow.id } : {}),
+      },
+    });
+
+    await db
+      .update(orders)
+      .set({ providerChargeId: pix.id })
+      .where(eq(orders.id, orderId));
+
+    return c.json({
+      orderId,
+      status: "PENDING",
+      brCode: pix.brCode,
+      brCodeBase64: pix.brCodeBase64,
+      expiresAt: pix.expiresAt,
+      pix: {
+        brCode: pix.brCode,
+        brCodeBase64: pix.brCodeBase64,
+        expiresAt: pix.expiresAt,
+      },
+      nextStep: null,
+      trackingEventId,
     });
   });
 

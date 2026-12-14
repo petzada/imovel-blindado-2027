@@ -84,23 +84,30 @@ export const verification = sqliteTable(
 // ImóvelBlindado 2027 Domain Tables (Doc 02 §4)
 // ---------------------------------------------------------------------------
 
-export const quizSessions = sqliteTable("quiz_sessions", {
-  id: text("id").primaryKey(),
-  email: text("email"),
-  phone: text("phone"),
-  utmSource: text("utm_source"),
-  utmMedium: text("utm_medium"),
-  utmCampaign: text("utm_campaign"),
-  utmContent: text("utm_content"),
-  utmTerm: text("utm_term"),
-  fbp: text("fbp"),
-  fbc: text("fbc"),
-  gclid: text("gclid"),
-  answersJson: text("answers_json").notNull(),
-  computedPreviewJson: text("computed_preview_json"),
-  convertedUserId: text("converted_user_id"),
-  createdAt: integer("created_at").notNull(),
-});
+export const quizSessions = sqliteTable(
+  "quiz_sessions",
+  {
+    id: text("id").primaryKey(),
+    funnel: text("funnel").notNull().default("FUNNEL_A"), // 'FUNNEL_A' | 'SAAS_EXPRESS'
+    email: text("email"),
+    phone: text("phone"),
+    utmSource: text("utm_source"),
+    utmMedium: text("utm_medium"),
+    utmCampaign: text("utm_campaign"),
+    utmContent: text("utm_content"),
+    utmTerm: text("utm_term"),
+    fbp: text("fbp"),
+    fbc: text("fbc"),
+    gclid: text("gclid"),
+    answersJson: text("answers_json").notNull(),
+    computedPreviewJson: text("computed_preview_json"),
+    convertedUserId: text("converted_user_id"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("quiz_sessions_funnel_created_idx").on(table.funnel, table.createdAt),
+  ]
+);
 
 export const orders = sqliteTable(
   "orders",
@@ -327,6 +334,17 @@ export const emailLogs = sqliteTable(
     sentAt: integer("sent_at").notNull(),
   },
   (table) => [primaryKey({ columns: [table.recipientKey, table.templateKey] })]
+);
+
+export const trackingClaims = sqliteTable(
+  "tracking_claims",
+  {
+    provider: text("provider").notNull(), // 'GOOGLE_ADS'
+    claimKey: text("claim_key").notNull(), // 'order:<id>' | 'lead:<id>'
+    eventName: text("event_name").notNull(), // 'Lead_Express' | 'Purchase_Front' | 'Purchase_Pro'
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.provider, table.claimKey] })]
 );
 
 export type UserRow = typeof user.$inferSelect;

@@ -57,6 +57,8 @@ function planCycle(orderKind: string): "ANNUALLY" | "SEMIANNUALLY" | "MONTHLY" {
     case "DOWNSELL_PRO_SEMI":
       return "SEMIANNUALLY";
     case "DOWNSELL_PRO_MONTHLY":
+    case "SAAS_MONTHLY":
+    case "SAAS_MONTHLY_PLUS_BUMP":
       return "MONTHLY";
     default:
       return "ANNUALLY";

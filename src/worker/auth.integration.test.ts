@@ -26,6 +26,10 @@ const MIGRATIONS = [
     path.dirname(fileURLToPath(import.meta.url)),
     "db/migrations/0004_woovi_and_renewals.sql"
   ),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "db/migrations/0005_funnel_b_google_ec.sql"
+  ),
 ];
 
 function setup(overrides: Partial<Env> = {}) {

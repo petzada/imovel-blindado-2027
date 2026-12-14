@@ -1,0 +1,40 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f6f8fa;color:#14283d;font:16px/1.5 system-ui,sans-serif}
+main,header,footer{width:min(1120px,100% - 32px);margin:auto}
+header,section,footer{padding:32px 0;border-bottom:1px solid #d5dfe6}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 0;font-size:18px}
+header svg{vertical-align:middle;margin-right:4px}
+small{color:#006960;font-size:12px;letter-spacing:.08em;font-weight:700}
+h1,h2,h3{line-height:1.15;letter-spacing:-.035em;margin:12px 0 16px;color:#143b59}
+h1{font-size:clamp(30px,4.6vw,56px);max-width:17ch}
+h2{font-size:clamp(22px,3vw,30px)}
+h3{font-size:32px}
+p,footer,caption{color:#46596c}
+p{max-width:65ch;margin:8px 0 16px}
+.hero,.plans,form,fieldset,article,#express-calculator{display:grid;gap:16px;min-width:0}
+.panel{background:white;border:1px solid #d5dfe6;border-radius:12px;box-shadow:0 3px 10px #14283d08;padding:clamp(16px,3vw,32px);min-width:0}
+.panel h2,article h3,article p{margin:0}
+.panel h2{margin-bottom:16px}
+#calculadora{min-height:372px}
+fieldset{border:0;margin:0;padding:0}
+article{grid-template-rows:auto auto 1fr auto}
+.recommended{border:2px solid #006960}
+a,button{color:#006960;font-weight:600;cursor:pointer;text-underline-offset:4px;display:inline-flex;align-items:center;min-height:44px}
+a,button,input,select,summary{font-size:16px}
+input,select,button,.cta{border:1px solid #718293;border-radius:8px;background:white;font:inherit;color:inherit;min-height:46px;width:100%;padding:8px 12px}
+input,select{display:block;margin-top:4px}
+button,.cta{background:#143b59;color:white;text-decoration:none;font-weight:600;justify-content:center;text-align:center;border-color:#143b59}
+.secondary{background:white;color:#143b59}
+button:hover,.cta:hover{background:#092a44;color:white}
+button:disabled{opacity:.7;cursor:wait}
+:focus-visible{outline:3px solid #006960;outline-offset:3px}
+.scroll{overflow:auto;min-width:0}
+@media(max-width:390px){header strong{font-size:16px}header svg{width:21px}header small{display:none}#calculadora{padding:12px}}
+table{font-variant-numeric:tabular-nums;border-collapse:collapse;width:100%;white-space:nowrap;text-align:right}
+caption,th:first-child{text-align:left}
+th,td,summary,caption{padding:12px 4px;border-bottom:1px solid #d5dfe6}
+summary{cursor:pointer;font-weight:600}
+[role=alert],.RED{color:#a22632}
+.GREEN{color:#11613f}
+.YELLOW{color:#784700}
+@media(min-width:720px){.plans{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr 1fr;align-items:center;gap:6%;padding:56px 0}.hero>div:first-child p{font-size:19px}section{padding:48px 0}}

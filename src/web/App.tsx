@@ -4,6 +4,7 @@ import { AppLayout, sections } from "@/components/AppLayout"
 import { Loading } from "@/components/RequestState"
 
 const QuizFlow = lazy(() => import("@/routes/QuizFlow"))
+const CheckoutSaas = lazy(() => import("@/routes/CheckoutSaas"))
 const CheckoutFront = lazy(() => import("@/routes/CheckoutFront"))
 const OtoOffer = lazy(() => import("@/routes/OtoOffer"))
 const DownsellOffer = lazy(() => import("@/routes/DownsellOffer"))
@@ -29,6 +30,7 @@ export function App() {
       <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/quiz" element={<QuizFlow />} />
+          <Route path="/saas/checkout" element={<CheckoutSaas />} />
           <Route path="/checkout" element={<CheckoutFront />} />
           <Route path="/oferta-pro" element={<OtoOffer />} />
           <Route path="/oferta-especial" element={<DownsellOffer />} />

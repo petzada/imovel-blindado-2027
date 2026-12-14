@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev",
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.express.config.ts",
     "typecheck": "tsc --noEmit -p packages/tax-engine/tsconfig.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.worker.json",
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply imovelblindado-db --local",

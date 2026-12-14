@@ -27,6 +27,7 @@ const MIGRATIONS = [
   path.resolve(here, "db/migrations/0002_entitlements_lite_lifetime.sql"),
   path.resolve(here, "db/migrations/0003_monthly_ledger_unique.sql"),
   path.resolve(here, "db/migrations/0004_woovi_and_renewals.sql"),
+  path.resolve(here, "db/migrations/0005_funnel_b_google_ec.sql"),
 ];
 
 const TEST_AES_KEY_B64 = btoa("0123456789abcdef0123456789abcdef");
@@ -861,5 +862,168 @@ describe("Ajustes R1 — QUIZ_RATE_LIMITER e cookie ib_order em OTO cartão PEND
       orderId: body.orderId,
       status: "PENDING",
     });
+  });
+
+  it("PIX_AUTOMATIC_COBR_REJECTED muda ACTIVE -> PAST_DUE, envia e-mail de regularização 1x e guarda estado em CANCELLED/REJECTED", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { publicKeyPem, privateKey } = await generateRsaTestKeyPair();
+
+    const sentEmails: Array<{ to: string; subject: string }> = [];
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("api.millionsend.com/emails")) {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+          to: string;
+          subject: string;
+        };
+        sentEmails.push({ to: parsed.to, subject: parsed.subject });
+        return new Response(JSON.stringify({ id: `ms_${sentEmails.length}` }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const nowMs = Date.UTC(2027, 3, 1, 12, 0, 0);
+    const { env, db } = setup({
+      WOOVI_WEBHOOK_PUBLIC_KEY: publicKeyPem,
+      MILLIONSEND_API_KEY: "ms_test_key",
+    });
+
+    const app = createApp({
+      webhookDeps: { fetchImpl: fakeFetch, now: () => nowMs },
+    });
+
+    // Cria usuário e assinatura ACTIVE com período pago válido
+    const userId = crypto.randomUUID();
+    const activeSubId = crypto.randomUUID();
+    const cancelledSubId = crypto.randomUUID();
+    await db.insert(user).values({
+      id: userId,
+      name: "Mariana Host",
+      email: "mariana.cobr@exemplo.com",
+      emailVerified: true,
+      image: null,
+      createdAt: new Date(nowMs - 30 * DAY_MS),
+      updatedAt: new Date(nowMs - 30 * DAY_MS),
+    });
+    await db.insert(entitlements).values({
+      userId,
+      tier: "PRO",
+      liteLifetime: 0,
+      hasBumpKit: 0,
+      proExpiresAt: nowMs + 10 * DAY_MS,
+      updatedAt: nowMs,
+    });
+    await db.insert(subscriptions).values([
+      {
+        id: activeSubId,
+        userId,
+        provider: "WOOVI",
+        providerSubId: "woovi_sub_active_1",
+        paymentMethodId: null,
+        billingMethod: "WOOVI_PIX_AUTO",
+        cycle: "MONTHLY",
+        planKey: "SAAS_MONTHLY_49",
+        status: "ACTIVE",
+        autoRenew: 1,
+        amountCents: 4900,
+        currentPeriodEnd: nowMs + 10 * DAY_MS,
+        customerName: "Mariana Host",
+        customerEmail: "mariana.cobr@exemplo.com",
+        createdAt: nowMs - 30 * DAY_MS,
+        updatedAt: nowMs - 30 * DAY_MS,
+      },
+      {
+        id: cancelledSubId,
+        userId,
+        provider: "WOOVI",
+        providerSubId: "woovi_sub_cancelled_1",
+        paymentMethodId: null,
+        billingMethod: "WOOVI_PIX_AUTO",
+        cycle: "MONTHLY",
+        planKey: "SAAS_MONTHLY_49",
+        status: "CANCELLED",
+        autoRenew: 0,
+        amountCents: 4900,
+        currentPeriodEnd: nowMs + 10 * DAY_MS,
+        customerName: "Mariana Host",
+        customerEmail: "mariana.cobr@exemplo.com",
+        createdAt: nowMs - 30 * DAY_MS,
+        updatedAt: nowMs - 1 * DAY_MS,
+      },
+    ]);
+
+    const sendWoovi = async (payload: Record<string, unknown>) => {
+      const raw = JSON.stringify(payload);
+      const sig = await signRsaSha256(raw, privateKey);
+      return app.request(
+        "/api/webhooks/woovi",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-webhook-signature": sig,
+          },
+          body: raw,
+        },
+        env,
+      );
+    };
+
+    // 1) Primeiro evento PIX_AUTOMATIC_COBR_REJECTED -> PAST_DUE + e-mail 1x
+    const res1 = await sendWoovi({
+      event: "PIX_AUTOMATIC_COBR_REJECTED",
+      eventId: "evt_cobr_rej_1",
+      subscription: { correlationID: activeSubId, globalID: "woovi_sub_active_1" },
+      charge: { transactionID: "tx_fail_001" },
+    });
+    expect(res1.status).toBe(200);
+    expect(await res1.json()).toMatchObject({ ok: true, processed: true });
+
+    const activeRow = (
+      await db.select().from(subscriptions).where(eq(subscriptions.id, activeSubId))
+    )[0]!;
+    expect(activeRow.status).toBe("PAST_DUE");
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0]!.to).toBe("mariana.cobr@exemplo.com");
+
+    // 2) Segundo evento diferente mas mesma chargeId -> dedup de e-mail (continua 1 envio)
+    const res2 = await sendWoovi({
+      event: "PIX_AUTOMATIC_COBR_REJECTED",
+      eventId: "evt_cobr_rej_2",
+      subscription: { correlationID: activeSubId, globalID: "woovi_sub_active_1" },
+      charge: { transactionID: "tx_fail_001" },
+    });
+    expect(res2.status).toBe(200);
+    expect(sentEmails).toHaveLength(1);
+
+    // 3) Guarda de estado: assinatura CANCELLED não volta para PAST_DUE nem envia e-mail
+    const res3 = await sendWoovi({
+      event: "PIX_AUTOMATIC_COBR_REJECTED",
+      eventId: "evt_cobr_rej_cancelled",
+      subscription: { correlationID: cancelledSubId, globalID: "woovi_sub_cancelled_1" },
+      charge: { transactionID: "tx_fail_002" },
+    });
+    expect(res3.status).toBe(200);
+    expect(await res3.json()).toMatchObject({
+      ok: true,
+      processed: false,
+      reason: "subscription_not_active",
+    });
+
+    const cancelledRow = (
+      await db.select().from(subscriptions).where(eq(subscriptions.id, cancelledSubId))
+    )[0]!;
+    expect(cancelledRow.status).toBe("CANCELLED");
+    expect(sentEmails).toHaveLength(1);
+
+    // Período PRO já pago permanece preservado
+    const ent = (
+      await db.select().from(entitlements).where(eq(entitlements.userId, userId))
+    )[0]!;
+    expect(ent.tier).toBe("PRO");
+    expect(ent.proExpiresAt).toBe(nowMs + 10 * DAY_MS);
   });
 });

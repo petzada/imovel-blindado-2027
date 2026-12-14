@@ -65,6 +65,14 @@ export interface IpcaRepository {
   ): Promise<ActiveProLedgerSummary[]>;
   hasEmailBeenSent(recipientKey: string, templateKey: string): Promise<boolean>;
   isEmailUnsubscribed?(email: string): Promise<boolean>;
+  /** Claim atômico (PK recipient_key + template_key) para evitar duplicidade em execução concorrente. */
+  claimEmailSend?(
+    recipientKey: string,
+    templateKey: string,
+    sentAt: number
+  ): Promise<boolean>;
+  /** Libera o claim em caso de falha transitória no envio. */
+  releaseEmailClaim?(recipientKey: string, templateKey: string): Promise<void>;
   recordEmailSent(
     recipientKey: string,
     templateKey: string,
@@ -296,6 +304,31 @@ export function createD1IpcaRepository(d1: D1Database): IpcaRepository {
       return rows.length > 0;
     },
 
+    async claimEmailSend(recipientKey, templateKey, sentAt) {
+      try {
+        await db.insert(emailLogs).values({
+          recipientKey,
+          templateKey,
+          millionsendId: null,
+          sentAt,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+
+    async releaseEmailClaim(recipientKey, templateKey) {
+      await db
+        .delete(emailLogs)
+        .where(
+          and(
+            eq(emailLogs.recipientKey, recipientKey),
+            eq(emailLogs.templateKey, templateKey)
+          )
+        );
+    },
+
     async recordEmailSent(recipientKey, templateKey, millionsendId, sentAt) {
       await db
         .insert(emailLogs)
@@ -305,7 +338,10 @@ export function createD1IpcaRepository(d1: D1Database): IpcaRepository {
           millionsendId,
           sentAt,
         })
-        .onConflictDoNothing();
+        .onConflictDoUpdate({
+          target: [emailLogs.recipientKey, emailLogs.templateKey],
+          set: { millionsendId },
+        });
     },
   };
 }
@@ -397,6 +433,7 @@ export async function runIpcaCronJob(
     }
 
     const templateKey = `E7_${referenceYear}_${crossedPct}`;
+    const monthLockKey = `E7_MONTH_${sync.latest.yearMonth}`;
     if (
       repo.isEmailUnsubscribed &&
       (await repo.isEmailUnsubscribed(proUser.email))
@@ -412,6 +449,35 @@ export async function runIpcaCronJob(
     if (alreadySent) {
       alertsSkipped += 1;
       continue;
+    }
+
+    // Claim atômico por usuário/degrau e por usuário/mês (evita duplicado em execução concorrente)
+    let claimedTemplate = false;
+    let claimedMonth = false;
+    if (repo.claimEmailSend) {
+      claimedMonth = await repo.claimEmailSend(
+        proUser.userId,
+        monthLockKey,
+        nowMs
+      );
+      if (!claimedMonth) {
+        alertsSkipped += 1;
+        continue;
+      }
+      claimedTemplate = await repo.claimEmailSend(
+        proUser.userId,
+        templateKey,
+        nowMs
+      );
+      if (!claimedTemplate) {
+        if (repo.releaseEmailClaim) {
+          await repo
+            .releaseEmailClaim(proUser.userId, monthLockKey)
+            .catch(() => undefined);
+        }
+        alertsSkipped += 1;
+        continue;
+      }
     }
 
     const pctUsedFormatted = roundTo(
@@ -448,13 +514,24 @@ export async function runIpcaCronJob(
           subject: rendered.subject,
           html: rendered.html,
           text: rendered.text,
-          idempotencyKey: `${proUser.userId}:${templateKey}`,
+          idempotencyKey: `${proUser.userId}:${templateKey}:${sync.latest.yearMonth}`,
         },
         fetchImpl
       );
     } catch (error) {
-      // Falha de um destinatário não interrompe os demais; sem registro em
-      // email_logs, o próximo cron tenta de novo (Idempotency-Key evita duplicar).
+      // Falha de um destinatário não interrompe os demais; libera os claims para retentativa.
+      if (repo.releaseEmailClaim) {
+        if (claimedTemplate) {
+          await repo
+            .releaseEmailClaim(proUser.userId, templateKey)
+            .catch(() => undefined);
+        }
+        if (claimedMonth) {
+          await repo
+            .releaseEmailClaim(proUser.userId, monthLockKey)
+            .catch(() => undefined);
+        }
+      }
       console.error("[cron-ipca] falha ao enviar E7", proUser.userId, error);
       alertsFailed += 1;
       continue;

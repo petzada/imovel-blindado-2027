@@ -63,6 +63,24 @@ export class FakeIpcaRepository implements IpcaRepository {
     return this.emailLogs.has(`${recipientKey}::${templateKey}`);
   }
 
+  async claimEmailSend(
+    recipientKey: string,
+    templateKey: string,
+    sentAt: number
+  ): Promise<boolean> {
+    const key = `${recipientKey}::${templateKey}`;
+    if (this.emailLogs.has(key)) return false;
+    this.emailLogs.set(key, { millionsendId: "", sentAt });
+    return true;
+  }
+
+  async releaseEmailClaim(
+    recipientKey: string,
+    templateKey: string
+  ): Promise<void> {
+    this.emailLogs.delete(`${recipientKey}::${templateKey}`);
+  }
+
   async recordEmailSent(
     recipientKey: string,
     templateKey: string,
@@ -70,8 +88,6 @@ export class FakeIpcaRepository implements IpcaRepository {
     sentAt: number
   ): Promise<void> {
     const key = `${recipientKey}::${templateKey}`;
-    if (!this.emailLogs.has(key)) {
-      this.emailLogs.set(key, { millionsendId, sentAt });
-    }
+    this.emailLogs.set(key, { millionsendId, sentAt });
   }
 }

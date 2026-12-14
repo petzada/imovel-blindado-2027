@@ -6,6 +6,10 @@ import {
   type AuthMiddlewareDeps,
   createAuthMiddlewares,
 } from "./middleware/require-auth";
+import {
+  type AdminAnnounceRouteDeps,
+  createAdminAnnounceRoutes,
+} from "./routes/admin-announce";
 import { createBillingRoutes } from "./routes/billing";
 import {
   type BillingManageRouteDeps,
@@ -28,9 +32,17 @@ import {
   createRenewalCancelRoutes,
   runRenewalsCron,
 } from "./routes/cron-renewals";
+import {
+  createExpressRoutes,
+  type ExpressRouteDeps,
+} from "./routes/express";
 import { createLedgerRoutes } from "./routes/ledger";
 import { createMeRoutes } from "./routes/me";
+import { createGeoArticleRoutes } from "./pages/geo-articles";
+import { createLlmsTxtRoutes } from "./pages/llms-txt";
 import { renderLpFunilA } from "./pages/lp-funil-a";
+import { createLpFunilBRoutes } from "./pages/lp-funil-b";
+import { createSitemapRoutes } from "./pages/sitemap";
 import { createMediaRoutes } from "./routes/media";
 import { createPortfolioRoutes } from "./routes/portfolio";
 import { createQuizRoutes, type QuizRouteDeps } from "./routes/quiz";
@@ -44,9 +56,11 @@ export interface CreateAppOptions {
   authMiddlewareDeps?: AuthMiddlewareDeps;
   getIpcaRepo?: (env: Env) => IpcaRepository;
   quizDeps?: QuizRouteDeps;
+  expressDeps?: ExpressRouteDeps;
   checkoutDeps?: CheckoutRouteDeps;
   webhookDeps?: WebhookRouteDeps;
   refundDeps?: RefundRouteDeps;
+  adminAnnounceDeps?: AdminAnnounceRouteDeps;
   billingManageDeps?: BillingManageRouteDeps;
 }
 
@@ -71,6 +85,9 @@ export function createApp(options: CreateAppOptions = {}) {
 
   // Quiz Funil A Web2App DR sem login (IB-021)
   app.route("/", createQuizRoutes(options.quizDeps));
+
+  // Calculadora Express Funil B (IB-026)
+  app.route("/", createExpressRoutes(options.expressDeps));
 
   // Descadastro de e-mails de ciclo via token assinado HMAC (IB-023)
   app.route("/", createEmailUnsubscribeRoutes());
@@ -102,6 +119,9 @@ export function createApp(options: CreateAppOptions = {}) {
 
   // Estorno administrativo 7 dias (IB-012)
   app.route("/", createRefundRoutes(options.refundDeps));
+
+  // Anúncio administrativo 1x das aulas em vídeo HLS (IB-030)
+  app.route("/", createAdminAnnounceRoutes(options.adminAnnounceDeps));
 
   // Rotas /api/* desconhecidas não podem cair no fallback SPA (index.html com 200).
   app.all("/api/*", (c) => {
@@ -141,6 +161,14 @@ export function createApp(options: CreateAppOptions = {}) {
       })
       .transform(res);
   });
+
+  // Motor GEO: /llms.txt, /sitemap.xml e 4 artigos técnicos SSR (IB-028)
+  app.route("/", createLlmsTxtRoutes());
+  app.route("/", createSitemapRoutes());
+  app.route("/", createGeoArticleRoutes());
+
+  // LP Funil B SSR (/saas — IB-026)
+  app.route("/", createLpFunilBRoutes());
 
   app.all("*", (c) => {
     return c.env.ASSETS.fetch(c.req.raw);

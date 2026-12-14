@@ -715,3 +715,96 @@ export function renderPixAutoChargeFailedEmail(input: {
 
   return { subject, html, text };
 }
+
+// ---------------------------------------------------------------------------
+// E4 — Downsell Ponte Dia 3 (IB-026 — Leads SAAS_EXPRESS que não compraram PRO)
+// ---------------------------------------------------------------------------
+
+export function renderE4DownsellBridgeDay3Email(input: {
+  recipientName?: string | null;
+  liteOfferUrl: string;
+  unsubscribeUrl: string;
+}): RenderedEmail {
+  const name = input.recipientName?.trim();
+  const greeting = name ? `Olá, ${escapeHtml(name)}.` : "Olá.";
+  const subject =
+    "Comece pelo Diagnóstico Completo + Guia 2027 por R$ 97 (pagamento único)";
+
+  const bodyHtml = [
+    `<p style="margin:0 0 12px 0;">${greeting}</p>`,
+    `<p style="margin:0 0 12px 0;">Você rodou a Calculadora Express do <strong>ImóvelBlindado 2027</strong> há alguns dias, mas ainda não ativou o Plano Pro (R$ 397/ano).</p>`,
+    `<p style="margin:0 0 12px 0;">Se você prefere validar primeiro o impacto real da <strong>LC 214/2025</strong> e da <strong>Lei 15.270/2025</strong> no seu portfólio sem assinatura recorrente, liberamos o <strong>Acesso Lite Vitalício + Guia Interativo 6 Módulos por R$ 97 (pagamento único)</strong>:</p>`,
+    `<ul style="margin:0 0 12px 0;padding-left:20px;">
+      <li>Cadastro de até 4 imóveis no Web App (sem planilha de Excel)</li>
+      <li>Termômetro do Gatilho PF (&gt; 3 imóveis + teto IPCA) + comparativo PF &times; Holding 2027</li>
+      <li>Simulador 90d &times; 91d e Guia Completo em 6 módulos</li>
+      <li>Se decidir subir para o Pro depois, os R$ 97 viram <strong>R$ 100 de crédito</strong> no plano anual</li>
+    </ul>`,
+  ].join("");
+
+  const html = renderEmailLayout({
+    preheader:
+      "Sem assinatura anual: comece pelo Acesso Lite Vitalício + Guia 2027 por R$ 97 únicos.",
+    heading: "Comece pelo ImóvelBlindado Lite Vitalício (R$ 97)",
+    bodyHtml,
+    ctaLabel: "Liberar Acesso Lite Vitalício por R$ 97",
+    ctaUrl: input.liteOfferUrl,
+    unsubscribeUrl: input.unsubscribeUrl,
+  });
+
+  const text = [
+    name ? `Olá, ${name}.` : "Olá.",
+    "",
+    "Você testou a Calculadora Express do ImóvelBlindado 2027 há alguns dias.",
+    "Se preferir começar sem assinatura anual, libere o Acesso Lite Vitalício + Guia 6 Módulos por R$ 97 (pagamento único) — com crédito de R$ 100 caso faça upgrade para o Pro depois:",
+    input.liteOfferUrl,
+    "",
+    CRC_OAB_DISCLAIMER,
+    `Cancelar inscrição: ${input.unsubscribeUrl}`,
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+// ---------------------------------------------------------------------------
+// IB-030 — Novidade: Aulas em Vídeo HLS Liberadas (Usuários LITE e PRO)
+// ---------------------------------------------------------------------------
+
+export function renderVideosReleasedEmail(input: {
+  recipientName?: string | null;
+  guideUrl: string;
+  unsubscribeUrl: string;
+}): RenderedEmail {
+  const name = input.recipientName?.trim();
+  const greeting = name ? `Olá, ${escapeHtml(name)}.` : "Olá.";
+  const subject =
+    "Novidade na sua conta: as aulas em vídeo do Guia ImóvelBlindado 2027 foram liberadas";
+
+  const bodyHtml = [
+    `<p style="margin:0 0 12px 0;">${greeting}</p>`,
+    `<p style="margin:0 0 12px 0;">As <strong>aulas em vídeo gravadas dos 6 módulos do Guia ImóvelBlindado 2027</strong> já estão liberadas gratuitamente dentro da sua conta — sem nenhum custo adicional.</p>`,
+    `<p style="margin:0 0 12px 0;">Você pode assistir direto no navegador (desktop e celular) junto com as tabelas, exemplos numéricos e simuladores do painel.</p>`,
+  ].join("");
+
+  const html = renderEmailLayout({
+    preheader:
+      "Todos os 6 módulos em vídeo do Guia ImóvelBlindado 2027 já estão disponíveis no seu painel.",
+    heading: "Aulas em vídeo liberadas na sua conta",
+    bodyHtml,
+    ctaLabel: "Assistir às Aulas no Painel",
+    ctaUrl: input.guideUrl,
+    unsubscribeUrl: input.unsubscribeUrl,
+  });
+
+  const text = [
+    name ? `Olá, ${name}.` : "Olá.",
+    "",
+    "As aulas em vídeo dos 6 módulos do Guia ImóvelBlindado 2027 já estão liberadas gratuitamente na sua conta.",
+    `Acesse o Guia para assistir: ${input.guideUrl}`,
+    "",
+    CRC_OAB_DISCLAIMER,
+    `Cancelar inscrição: ${input.unsubscribeUrl}`,
+  ].join("\n");
+
+  return { subject, html, text };
+}

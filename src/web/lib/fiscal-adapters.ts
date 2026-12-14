@@ -1,5 +1,5 @@
-import { calculateCarneLeao, calculatePortfolioIbsCbs, evaluatePfTrigger, roundCurrency, type PropertyIbsCbsInput } from "@tax-engine/index"
-import type { PropertyInput } from "@tax-engine/index"
+import { comparePfVsHolding, LEGAL_CONSTANTS, calculateCarneLeao, calculatePortfolioIbsCbs, evaluatePfTrigger, roundCurrency, type PropertyIbsCbsInput } from "@imovelblindado/tax-engine"
+import type { PropertyInput } from "@imovelblindado/tax-engine"
 import type { PropertyDraft, PropertyDTO } from "./api/types"
 
 // Os cenários de titularidade partem do imóvel integral. O motor de
@@ -18,7 +18,7 @@ export function toSimulationProperty(p: PropertyDTO): PropertyInput {
   }
 }
 
-export { compareArt487, LEGAL_CONSTANTS } from "@tax-engine/index"
+export { compareArt487, LEGAL_CONSTANTS } from "@imovelblindado/tax-engine"
 
 export const reais = (cents: number) => cents / 100
 
@@ -83,5 +83,25 @@ export function closeMonth(month: { grossRentCents: number; cleaningFeeCents: nu
     monthlyCleanerPf: reais(expenses.cleaner),
     monthlyLinenAndSupplies: reais(expenses.linen),
     otherMonthlyTaxableIncome: reais(otherIncomeCents),
+  })
+}
+
+export type ExpressInputs = {
+  monthlyRevenueCents: number
+  propertyCount: number
+  rentalType: "SHORT_STAY" | "RESIDENTIAL_LONG"
+}
+
+export function simulateExpress({ monthlyRevenueCents, propertyCount, rentalType }: ExpressInputs, ipcaFactor: number = LEGAL_CONSTANTS.DEFAULT_IPCA_FACTOR_DEC_2026) {
+  // Distribui centavos indivisíveis entre os primeiros imóveis, preservando o total.
+  const share = Math.floor(monthlyRevenueCents / propertyCount)
+  const properties = Array.from({ length: propertyCount }, (_, i): PropertyInput => ({
+    id: String(i + 1),
+    name: "Imóvel " + (i + 1),
+    monthlyRentGross: reais(share + Number(i < monthlyRevenueCents % propertyCount)),
+    rentalType,
+  }))
+  return comparePfVsHolding({
+    properties, otherMonthlyTaxableIncome: 0, ipcaFactor,
   })
 }

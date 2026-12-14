@@ -81,7 +81,7 @@ export function attribution(url: URL, cookies: string, now = Date.now()) {
   const fbc = click && !previous?.endsWith("." + click) ? "fb.1." + now + "." + click : previous
   return {
     utm, fbc: fbc?.slice(0, 200), fbp: values.get("_fbp")?.slice(0, 200),
-    gclid: (query.get("gclid") || values.get("ib_gclid"))?.slice(0, 200),
+    gclid: (query.get("gclid") || values.get("ib_gclid") || values.get("_gclid"))?.slice(0, 200),
     eventSourceUrl: url.href.slice(0, 500),
   }
 }

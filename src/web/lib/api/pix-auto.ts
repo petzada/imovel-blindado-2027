@@ -1,5 +1,5 @@
 import { api } from "./client"
-import type { Plan } from "./billing"
+import type { allPlans } from "./billing"
 import { attribution } from "@/lib/quiz"
 
 export interface PixDetails {
@@ -7,23 +7,29 @@ export interface PixDetails {
   address: { zipcode: string; street: string; number: string; complement?: string; neighborhood: string; city: string; state: string }
 }
 
-export type AutoPlan = Plan | "SAAS_ANNUAL_397" | "SAAS_MONTHLY_49"
+export type AutoPlan = keyof typeof allPlans
 export type Approval = {
   subscriptionId: string; status: "PENDING_APPROVAL"; trackingEventId: string
   brCode?: string; qrCodeImageUrl?: string; paymentLinkUrl?: string
 }
 type Status = {
   status: "PENDING_APPROVAL" | "ACTIVE" | "REJECTED" | "CANCELLED"
+  orderId?: string | null; trackingEventId?: string
   paid: boolean; proExpiresAt: number | null; autoLogin: boolean
 }
 
-export function requestApproval(plan: AutoPlan, data: PixDetails, token: string, key: string) {
+export function checkoutTracking() {
   let tracking
   try {
     const { utm, ...ids } = attribution(new URL(location.href), document.cookie)
     tracking = { ...ids, utmSource: utm.source, utmMedium: utm.medium, utmCampaign: utm.campaign,
       utmContent: utm.content, utmTerm: utm.term }
   } catch { /* Cookies opcionais */ }
+  return tracking
+}
+
+export function requestApproval(plan: AutoPlan, data: PixDetails, token: string, key: string) {
+  const tracking = checkoutTracking()
   return api<Approval>("/api/checkout/pix-auto", {
     method: "POST", headers: { "Idempotency-Key": key },
     body: JSON.stringify({ plan, ...data, turnstileToken: token, tracking }),

@@ -7,7 +7,7 @@ import { MoneyValue } from "@/components/brand/MoneyValue"
 import { ProUpgradeModal, parseFeature } from "@/components/ProUpgradeModal"
 import { Failure, Loading } from "@/components/RequestState"
 import { useResource } from "@/hooks/useResource"
-import { getBilling, plans, stopRenewal } from "@/lib/api/billing"
+import { getBilling, allPlans as plans, stopRenewal } from "@/lib/api/billing"
 import { authClient } from "@/lib/auth-client"
 
 const date = (time: number) => new Date(time).toLocaleDateString("pt-BR")

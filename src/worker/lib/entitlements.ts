@@ -17,11 +17,13 @@ export function planDurationMonths(orderKind: string): number | null {
     case "OTO_PRO_ANNUAL":
     case "SAAS_DIRECT":
     case "SAAS_ANNUAL":
+    case "SAAS_ANNUAL_PLUS_BUMP":
       return 12;
     case "DOWNSELL_PRO_SEMI":
       return 6;
     case "DOWNSELL_PRO_MONTHLY":
     case "SAAS_MONTHLY":
+    case "SAAS_MONTHLY_PLUS_BUMP":
       return 1;
     default:
       return null;
@@ -79,7 +81,9 @@ export function computeEntitlementsFromPaidOrders(
     }
     if (
       order.orderKind === "FRONT_PLUS_BUMP" ||
-      order.orderKind === "BUMP_ONLY"
+      order.orderKind === "BUMP_ONLY" ||
+      order.orderKind === "SAAS_ANNUAL_PLUS_BUMP" ||
+      order.orderKind === "SAAS_MONTHLY_PLUS_BUMP"
     ) {
       hasBumpKit = true;
     }
