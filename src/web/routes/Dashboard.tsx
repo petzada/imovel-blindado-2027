@@ -1,3 +1,4 @@
+import { ExportDossierButton } from "@/components/ExportDossierButton"
 import { Link, useOutletContext } from "react-router-dom"
 import { ArrowRight, HousePlus } from "lucide-react"
 import { MoneyValue } from "@/components/brand/MoneyValue"
@@ -80,6 +81,7 @@ export default function Dashboard() {
       <p>Informe a receita mensal para simular o enquadramento do seu CPF em 2027.</p>
       <Button asChild><Link to="/app/imoveis">Cadastrar imóvel</Link></Button>
     </Card> : <>
+      <ExportDossierButton portfolio={properties} ipca={ipca.data} />
       <TriggerSemaphore status={trigger.status} label="Simulação do art. 251 em 2027"
         description={trigger.message + (trigger.status === "RED" ? " Valide a projeção com seu contador." : "")} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">

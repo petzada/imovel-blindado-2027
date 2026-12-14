@@ -1,9 +1,8 @@
 import { useRef, useState } from "react"
-import { useOutletContext } from "react-router-dom"
-import type { Me } from "@/lib/api/types"
+import { useAccount } from "@/hooks/useAccount"
 import { LockKeyhole, Pencil, Plus, Trash2 } from "lucide-react"
 import { PropertyEditor, rentals, type EditorAction } from "@/components/PropertyEditor"
-import { UpgradePrompt } from "@/components/UpgradePrompt"
+import { ProUpgradeModal } from "@/components/ProUpgradeModal"
 import { MoneyValue } from "@/components/brand/MoneyValue"
 import { Button } from "@/components/ui/button"
 import { Card, CardTitle } from "@/components/ui/card"
@@ -14,7 +13,7 @@ import { reais } from "@/lib/fiscal-adapters"
 import { useResource } from "@/hooks/useResource"
 
 export default function Portfolio() {
-  const { entitlement } = useOutletContext<Me>()
+  const { entitlement, refreshMe } = useAccount()
   const portfolio = useResource(getPortfolio)
   const ipca = useResource(getIpca)
   const [action, setAction] = useState<EditorAction>()
@@ -79,6 +78,7 @@ export default function Portfolio() {
         setAction(undefined)
         setNotice(action.mode === "delete" ? "Imóvel excluído." : "Imóvel salvo.")
       }} />}
-    <UpgradePrompt open={upgrade} onOpenChange={open => { setUpgrade(open); if (!open) restoreFocus() }} />
+    <ProUpgradeModal triggerFeature="5TH_PROPERTY" open={upgrade} onOpenChange={setUpgrade}
+      restoreFocus={restoreFocus} onUpgraded={() => { refreshMe(); portfolio.retry() }} />
   </>
 }

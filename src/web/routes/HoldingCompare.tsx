@@ -1,3 +1,4 @@
+import { ExportDossierButton } from "@/components/ExportDossierButton"
 import { lazy, Suspense, useState } from "react"
 import { comparePfVsHolding, IVA_2033_TARGET_RATES, LEGAL_CONSTANTS as defaults, type IvaScenario } from "@tax-engine/index"
 import { Comparison, Highlight, Panel, Preview, Range, Simulation, type Inputs } from "@/components/simulators/Simulation"
@@ -12,7 +13,7 @@ export default function HoldingCompare() {
   return <Simulation title="PF × Holding" simulator={Holding} />
 }
 
-function Holding({ properties, ipcaFactor, pro }: Inputs) {
+function Holding({ portfolio, ipca, properties, ipcaFactor, pro }: Inputs) {
   const [scenario, setScenario] = useState<IvaScenario>("BASE")
   const [itbi, setItbi] = useState<number>(defaults.HOLDING_DEFAULT_ITBI_RATE)
   const [notary, setNotary] = useState<number>(defaults.HOLDING_DEFAULT_NOTARY_RATE)
@@ -21,13 +22,14 @@ function Holding({ properties, ipcaFactor, pro }: Inputs) {
   const [income, setIncome] = useState(0)
   const registeredCredits = monthlyCredits(properties)
   const [credits, setCredits] = useState(registeredCredits)
+  const holdingConfig = {
+    itbiRate: itbi, notaryRegistryRate: notary, monthlyAccountingFee: accounting,
+    setupAndCertificateCost: setup, pjMonthlyIbsCbsCreditOverride: credits,
+  }
   const result = comparePfVsHolding({
     properties: pro ? properties : properties.map(p => ({ ...p, monthlyIbsCbsCreditOverride: 0 })),
     ipcaFactor, otherMonthlyTaxableIncome: pro ? income : 0, scenario, years: pro ? undefined : [2027],
-    holdingConfig: pro ? {
-      itbiRate: itbi, notaryRegistryRate: notary, monthlyAccountingFee: accounting,
-      setupAndCertificateCost: setup, pjMonthlyIbsCbsCreditOverride: credits,
-    } : { monthlyAccountingFee: 0, dividendDistributionRatio: 0 },
+    holdingConfig: pro ? holdingConfig : { monthlyAccountingFee: 0, dividendDistributionRatio: 0 },
   })
   const { pf, holding, annualSavingsWithHolding: savings } = result.year2027
   const costs = result.transitionCosts
@@ -47,6 +49,7 @@ function Holding({ properties, ipcaFactor, pro }: Inputs) {
       <p className="text-sm text-muted-foreground">Simulação com todos os imóveis integrais em um único CPF ou CNPJ.
         {!pro && " O básico considera só tributos da locação, sem créditos, outras rendas, distribuição de lucros ou contabilidade."}</p>
     </Panel>
+    <ExportDossierButton portfolio={portfolio} ipca={ipca} options={{ scenario, holdingConfig, otherMonthlyTaxableIncome: income }} />
     {pro ? <>
       <Panel>
         <CardTitle>Premissas da projeção</CardTitle>

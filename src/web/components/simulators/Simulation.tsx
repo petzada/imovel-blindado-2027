@@ -1,5 +1,5 @@
 import { useId, useState, type ComponentType, type ReactNode } from "react"
-import { Link, useNavigate, useOutletContext } from "react-router-dom"
+import { Link } from "react-router-dom"
 import type { PropertyInput } from "@tax-engine/index"
 import { ProLock } from "@/components/brand/ProLock"
 import { MoneyValue } from "@/components/brand/MoneyValue"
@@ -10,26 +10,32 @@ import { Table, TableCaption, TableHead, TableHeader, TableRow, TableCell, Table
 import { useResource } from "@/hooks/useResource"
 import { getPortfolio } from "@/lib/api/portfolio"
 import { getIpca } from "@/lib/api/ipca"
-import type { Me } from "@/lib/api/types"
+import { useAccount } from "@/hooks/useAccount"
+import { ProUpgradeModal } from "@/components/ProUpgradeModal"
+import type { Ipca, PropertyDTO } from "@/lib/api/types"
 import { fromRangeUnits, rangeUnits, simulatePortfolio, toSimulationProperty } from "@/lib/fiscal-adapters"
 import { formatBRL, formatPercent } from "@/lib/utils"
 
 type Feature = "PROJECTION_2033" | "SPOUSE_SPLIT" | "DAILY_MARKUP" | "STAY_91"
 export function Preview({ feature, triggerFeature }: { feature: string; triggerFeature: Feature }) {
-  const navigate = useNavigate()
-  return <ProLock locked feature={feature} onUpgrade={() => navigate("/app/conta?upgrade=" + triggerFeature)}>
-    <div className="flex h-64 items-end gap-3 p-6">
-      {[25, 40, 38, 56, 65, 73, 94].map(height =>
-        <div key={height} className="flex-1 rounded-t-control bg-accent" style={{ height: height + "%" }} />)}
-    </div>
-  </ProLock>
+  const { refreshMe } = useAccount()
+  const [open, setOpen] = useState(false)
+  return <>
+    <ProLock locked feature={feature} onUpgrade={() => setOpen(true)}>
+      <div className="flex h-64 items-end gap-3 p-6">
+        {[25, 40, 38, 56, 65, 73, 94].map(height =>
+          <div key={height} className="flex-1 rounded-t-control bg-accent" style={{ height: height + "%" }} />)}
+      </div>
+    </ProLock>
+    <ProUpgradeModal open={open} onOpenChange={setOpen} triggerFeature={triggerFeature} onUpgraded={refreshMe} />
+  </>
 }
 
-export type Inputs = { properties: PropertyInput[]; ipcaFactor: number; pro: boolean; taxpayer: boolean }
+export type Inputs = { portfolio: PropertyDTO[]; ipca: Ipca; properties: PropertyInput[]; ipcaFactor: number; pro: boolean; taxpayer: boolean }
 type Screen = { title: string; simulator: ComponentType<Inputs>; required?: Feature; shortOnly?: boolean }
 
 export function Simulation({ title, required, ...props }: Screen) {
-  const { entitlement } = useOutletContext<Me>()
+  const { entitlement } = useAccount()
   return <>
     <h1 className="text-2xl font-semibold sm:text-[32px]">{title} · 2027</h1>
     {!entitlement.isProActive && required ? <Preview feature={title} triggerFeature={required} /> :
@@ -52,7 +58,7 @@ function PortfolioInputs({ simulator: Calculator, shortOnly, pro }: Pick<Screen,
   if (ipca.failed) return <Failure subject="o IPCA" retry={ipca.retry} />
   if (!ipca.data) return <Loading />
   return <>
-    <Calculator key={String(pro)} properties={properties} ipcaFactor={ipca.data.cumulativeFactor} pro={pro}
+    <Calculator portfolio={all} ipca={ipca.data} properties={properties} ipcaFactor={ipca.data.cumulativeFactor} pro={pro}
       taxpayer={!!shortOnly && simulatePortfolio(all, ipca.data.cumulativeFactor).trigger.isPfTaxpayerIbsCbs} />
     <p className="text-sm text-muted-foreground">Simulação com valores mensais constantes · IPCA até {ipca.data.referenceMonth} (BCB, SGS 433).</p>
   </>

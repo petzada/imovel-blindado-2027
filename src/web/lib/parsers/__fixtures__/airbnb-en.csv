@@ -1,0 +1,8 @@
+Date,Type,Confirmation Code,Start Date,Nights,Guest,Listing,Currency,Amount,Paid Out,Service Fee,Cleaning Fee,Gross earnings
+01/16/2027,Payout,,,,,,BRL,,5100.00,,,
+01/15/2027,Reservation,HMEN0001,01/15/2027,6,John Smith,Ipanema Beach Apt,BRL,"2,910.00",,"90.00","300.00","3,000.00"
+01/24/2027,Reservation,HMEN0002,01/24/2027,3,Jane Doe,Leblon Garden Studio,BRL,"1,455.00",,"45.00","150.00","1,500.00"
+02/10/2027,Payout,,,,,,BRL,,9700.00,,,
+02/08/2027,Reservation,HMEN0003,02/08/2027,120,Mark Taylor,Jardins Executive Flat,BRL,"9,700.00",,"300.00","500.00","10,000.00"
+02/19/2027,Adjustment,HMEN0002,01/24/2027,0,Jane Doe,Leblon Garden Studio,BRL,"-200.00",,"0.00","0.00","-200.00"
+02/25/2027,Pass Through Tot,,,,,,BRL,"120.00",,"0.00","0.00","120.00"

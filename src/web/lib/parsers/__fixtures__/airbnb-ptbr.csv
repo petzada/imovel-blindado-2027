@@ -1,0 +1,9 @@
+Data,Tipo,Código de confirmação,Data de início,Noites,Hóspede,Anúncio,Moeda,Valor,Pago,Taxa de serviço,Taxa de limpeza
+15/01/2027,Pagamento,,,,,,BRL,,"4.850,00",,
+14/01/2027,Reserva,HMABCD1234,14/01/2027,5,Lucas Mendes,Studio Copacabana Vista Mar,BRL,"2.425,00",,"75,00","250,00"
+22/01/2027,Reserva,HMABCD5678,22/01/2027,4,Carla Souza,Loft Pinheiros Paulista,BRL,"1.940,00",,"60,00","200,00"
+28/01/2027,Ajuste,HMABCD5678,22/01/2027,0,Carla Souza,Loft Pinheiros Paulista,BRL,"-150,00",,"0,00","0,00"
+05/02/2027,Pagamento,,,,,,BRL,,"7.954,00",,
+03/02/2027,Reserva,HMEFGH9012,03/02/2027,95,Fernanda Lima,Casa Floripa Lagoa,BRL,"7.954,00",,"246,00","400,00"
+18/02/2027,Pagamento de resolução,HMABCD1234,14/01/2027,0,Lucas Mendes,Studio Copacabana Vista Mar,BRL,"300,00",,"0,00","0,00"
+20/02/2027,Imposto,,,,,,BRL,"85,00",,"0,00","0,00"

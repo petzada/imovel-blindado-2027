@@ -43,7 +43,7 @@ export function AppLayout() {
   useEffect(() => {
     main.current?.focus({ preventScroll: true })
     window.scrollTo(0, 0)
-  }, [pathname, me.data])
+  }, [pathname, !!me.data])
 
   async function signOut() {
     setLogout("busy")
@@ -82,7 +82,7 @@ export function AppLayout() {
             <h1 className="text-2xl font-semibold">Simulação de imóveis · 2027</h1>
             <p>O painel fiscal e o cadastro de imóveis estão disponíveis nos planos Lite e Pro.</p>
             <Button asChild><Link to="/app/conta">Ver minha conta</Link></Button>
-          </> : <Suspense fallback={<Loading />}><Outlet context={me.data} /></Suspense>}
+          </> : <Suspense fallback={<Loading />}><Outlet context={{ ...me.data, refreshMe: me.retry }} /></Suspense>}
         </main>
         <footer className="mt-10 border-t pt-5"><LegalDisclaimer variant="compact" /></footer>
       </div>

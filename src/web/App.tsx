@@ -9,6 +9,7 @@ const Portfolio = lazy(() => import("@/routes/Portfolio"))
 const GuideViewer = lazy(() => import("@/routes/GuideViewer"))
 const ComingSoon = lazy(() => import("@/components/ComingSoon"))
 const simulators = new Map([
+  ["conta", lazy(() => import("@/routes/AccountBilling"))],
   ["holding", lazy(() => import("@/routes/HoldingCompare"))],
   ["90-91", lazy(() => import("@/routes/Stay91Simulator"))],
   ["conjuges", lazy(() => import("@/routes/SpouseOptimizer"))],

@@ -41,6 +41,9 @@ export interface LedgerSummary {
     grossRentCents: number
     cleaningFeeCents: number
     platformFeeCents: number
+    deductibleExpensesCents: number
+    nonDeductibleExpensesCents: number
     nightsCount: number
+    staysOver90d: number
   }[]
 }
