@@ -336,7 +336,10 @@ describe("IB-024 — Woovi Pix Automático + Webhook RSA-SHA256", () => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("/api/v1/webhook/public-keys")) {
         publicKeysFetchCount += 1;
-        return new Response(JSON.stringify({ publicKeys: [publicKeyPem] }), {
+        // Formato oficial da Woovi (developers.woovi.com, GET /api/v1/webhook/public-keys)
+        return new Response(JSON.stringify({
+          public_keys: [{ key_identifier: "k1", is_current: true, key: publicKeyPem }],
+        }), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
@@ -396,6 +399,36 @@ describe("IB-024 — Woovi Pix Automático + Webhook RSA-SHA256", () => {
     expect(createRes.status).toBe(200);
     const created = (await createRes.json()) as { subscriptionId: string };
     const subCookie = cookiesOf(createRes);
+
+    // Ping de cadastro do painel Woovi: 200 só com assinatura válida
+    const pingRaw = JSON.stringify({
+      data_criacao: "2026-12-15T00:55:35.428Z",
+      evento: "teste_webhook",
+      event: "PIX_AUTOMATIC_APPROVED",
+    });
+    const pingSigned = await app.request(
+      "/api/webhooks/woovi",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-webhook-signature": await signRsaSha256(pingRaw, privateKey),
+        },
+        body: pingRaw,
+      },
+      env,
+    );
+    expect(pingSigned.status).toBe(200);
+    const pingUnsigned = await app.request(
+      "/api/webhooks/woovi",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-webhook-signature": "invalida" },
+        body: pingRaw,
+      },
+      env,
+    );
+    expect(pingUnsigned.status).toBe(401);
 
     // Envia APPROVED + COBR_COMPLETED -> verifica cache de chaves (apenas 1 fetch!)
     for (const evt of [

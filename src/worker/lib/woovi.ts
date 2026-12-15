@@ -206,7 +206,8 @@ function extractPublicKeysFromApiResponse(raw: unknown): string[] {
 
   if (raw && typeof raw === "object") {
     const obj = raw as Record<string, unknown>;
-    const list = obj.publicKeys ?? obj.keys ?? obj.data;
+    // Formato oficial: { public_keys: [{ key_identifier, is_current, key }] }
+    const list = obj.public_keys ?? obj.publicKeys ?? obj.keys ?? obj.data;
     if (Array.isArray(list)) {
       return extractPublicKeysFromApiResponse(list);
     }

@@ -555,6 +555,12 @@ export function createWebhookRoutes(deps: WebhookRouteDeps = {}) {
       return c.json({ code: "INVALID_PAYLOAD" }, 400);
     }
 
+    // Ping de cadastro da Woovi ({ evento: "teste_webhook" }): assinatura já
+    // validada acima; responde 200 sem efeitos para o painel aceitar a URL.
+    if (payload.evento === "teste_webhook") {
+      return c.json({ ok: true, test: true }, 200);
+    }
+
     const {
       eventId,
       eventType,
