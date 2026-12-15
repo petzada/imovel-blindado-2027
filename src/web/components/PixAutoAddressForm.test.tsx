@@ -11,7 +11,8 @@ it("aplica a máscara progressiva e verifica os dois dígitos do CPF", () => {
 
 it("permite preencher o endereço inteiro manualmente e identifica a consulta de CEP", () => {
   const html = renderToStaticMarkup(<PixAutoAddressForm busy={false} onSubmit={vi.fn()}>{null}</PixAutoAddressForm>)
-  for (const field of ["name", "email", "taxId", "phone", "zipcode", "street", "number", "complement", "city", "neighborhood", "state"])
+  for (const field of ["name", "email", "taxId", "zipcode", "street", "number", "complement", "city", "neighborhood", "state"])
     expect(html).toContain('name="' + field + '"')
+  expect(html).not.toContain('name="phone"')
   expect(html.match(/<input[^>]*name="zipcode"[^>]*>/)?.[0]).toMatch(/aria-describedby="[^"]+lookup"/)
 })

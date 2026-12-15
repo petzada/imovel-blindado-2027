@@ -105,11 +105,18 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     openDbs.push(sqlite);
 
     const capiCalls: Array<{ url: string; body: unknown }> = [];
+    const emailCalls: Array<{ url: string; body: { to: string; subject: string; html: string; text?: string } }> = [];
     const mockFetch: FetchLike = async (input, init) => {
-      capiCalls.push({
-        url: String(input),
-        body: init?.body ? JSON.parse(String(init.body)) : null,
-      });
+      const url = String(input);
+      const parsedBody = init?.body ? JSON.parse(String(init.body)) : null;
+      if (url.includes("millionsend.com")) {
+        emailCalls.push({ url, body: parsedBody });
+        return new Response(JSON.stringify({ id: "ms_quiz_result_1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      capiCalls.push({ url, body: parsedBody });
       return new Response(JSON.stringify({ events_received: 1 }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -242,7 +249,7 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     );
 
     // Aguarda microtask do waitUntil
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 30));
     expect(capiCalls).toHaveLength(1);
     const capiEvent = (
       capiCalls[0]!.body as { data: Array<{ event_name: string; event_id: string }> }
@@ -250,7 +257,13 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     expect(capiEvent.event_name).toBe("Lead");
     expect(capiEvent.event_id).toBe(d6.leadEventId);
 
-    // Reenvio da etapa 6 -> idempotente: mesmo leadEventId e ZERO novo disparo CAPI
+    // E-mail "Seu resultado completo" enviado 1x via MillionSend
+    expect(emailCalls).toHaveLength(1);
+    expect(emailCalls[0]!.body.to).toBe("marina@exemplo.com.br");
+    expect(emailCalls[0]!.body.subject).toContain("Seu resultado completo");
+    expect(emailCalls[0]!.body.html).toContain("Ver o cálculo exato");
+
+    // Reenvio da etapa 6 -> idempotente: mesmo leadEventId e ZERO novo disparo CAPI ou e-mail
     const r6Replay = await app.request(
       "/api/quiz/session",
       {
@@ -269,10 +282,11 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     expect(r6Replay.status).toBe(200);
     const d6Replay = (await r6Replay.json()) as { leadEventId: string | null };
     expect(d6Replay.leadEventId).toBe(d6.leadEventId);
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 30));
     expect(capiCalls).toHaveLength(1);
+    expect(emailCalls).toHaveLength(1);
 
-    // Verifica no D1 que UTMs/fbp/fbc/gclid first-touch foram preservados
+    // Verifica no D1 que UTMs/fbp/fbc/gclid first-touch foram preservados e name/phone NÃO foram persistidos
     const row = (
       await db
         .select()
@@ -286,6 +300,13 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     expect(row.fbc).toBe("fb.1.1700000000.IwAR_first");
     expect(row.gclid).toBe("gclid_first");
     expect(row.email).toBe("marina@exemplo.com.br");
+    expect(row.phone).toBeNull();
+    const persistedAnswers = JSON.parse(row.answersJson) as {
+      answers: Record<string, unknown>;
+    };
+    expect(persistedAnswers.answers.name).toBeUndefined();
+    expect(persistedAnswers.answers.phone).toBeUndefined();
+    expect(persistedAnswers.answers.whatsapp).toBeUndefined();
 
     // GET /api/quiz/session com cookie devolve estado completo
     const getRes = await app.request(
@@ -311,7 +332,16 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     openDbs.push(sqlite);
 
     const capiCalls: unknown[] = [];
-    const mockFetch: FetchLike = async (_input, init) => {
+    const emailCalls: unknown[] = [];
+    const mockFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      if (url.includes("millionsend.com")) {
+        emailCalls.push(init?.body);
+        return new Response(JSON.stringify({ id: "ms_dup_1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       capiCalls.push(init?.body);
       return new Response(JSON.stringify({ events_received: 1 }), {
         status: 200,
@@ -360,8 +390,135 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     const da = (await a.json()) as { leadEventId: string };
     const dbb = (await b.json()) as { leadEventId: string };
     expect(da.leadEventId).toBe(dbb.leadEventId);
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 30));
     expect(capiCalls).toHaveLength(1);
+    expect(emailCalls).toHaveLength(1);
+  });
+
+  it("IB-021: captura só com e-mail (sem nome/whatsapp) retorna resultado completo e envia e-mail 1x via email_logs", async () => {
+    const { env, sqlite, db } = setup();
+    openDbs.push(sqlite);
+
+    const emailCalls: Array<{ to: string; subject: string; html: string; text?: string }> = [];
+    const mockFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      if (url.includes("millionsend.com")) {
+        emailCalls.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ id: "ms_only_email_1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ events_received: 1 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+    const app = createApp({ quizDeps: { fetchImpl: mockFetch } });
+
+    const r1 = await app.request(
+      "/api/quiz/session",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          step: 5,
+          answers: {
+            propertyRange: "4_6",
+            annualRevenueRange: "260K_TO_400K",
+            rentalProfile: "SHORT_STAY",
+            otherIncomeRange: "ABOVE_7350",
+            declarationStatus: "NOT_STRUCTURED",
+          },
+        }),
+      },
+      env,
+    );
+    expect(r1.status).toBe(200);
+    const cookie = extractCookies(r1);
+
+    // Captura SOMENTE com e-mail na raiz (sem name/whatsapp)
+    const r6 = await app.request(
+      "/api/quiz/session",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: cookie,
+        },
+        body: JSON.stringify({
+          step: 6,
+          email: "soemail@exemplo.com.br",
+        }),
+      },
+      env,
+    );
+    expect(r6.status).toBe(200);
+    const d6 = (await r6.json()) as {
+      quizSessionId: string;
+      completed: boolean;
+      preDiagnosis: {
+        pfVsHolding: {
+          year2027: { pfTotalAnnual: number; holdingTotalAnnual: number };
+          year2033: { pfTotalAnnual: number; holdingTotalAnnual: number };
+          yearlyProjection: Array<{ year: number }>;
+          bestOptionSavings2027Annual: number;
+          bestOptionSavings2027To2033: number;
+        };
+      };
+    };
+    expect(d6.completed).toBe(true);
+    expect(d6.preDiagnosis.pfVsHolding.yearlyProjection).toHaveLength(7);
+    expect(d6.preDiagnosis.pfVsHolding.year2027.pfTotalAnnual).toBeGreaterThan(0);
+    expect(d6.preDiagnosis.pfVsHolding.year2033.holdingTotalAnnual).toBeGreaterThan(0);
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(emailCalls).toHaveLength(1);
+    expect(emailCalls[0]!.to).toBe("soemail@exemplo.com.br");
+    expect(emailCalls[0]!.subject).toContain("Seu resultado completo");
+    expect(emailCalls[0]!.html).toContain("Gatilho Art. 251");
+    expect(emailCalls[0]!.html).toContain("2033");
+    expect(emailCalls[0]!.html).toContain("Ver o cálculo exato");
+    expect(emailCalls[0]!.html).toMatch(/R\$ [\d.]+,\d{2}/);
+
+    // Claim gravado em email_logs
+    const logs = await db
+      .select()
+      .from(emailLogs)
+      .where(eq(emailLogs.recipientKey, "email:soemail@exemplo.com.br"));
+    expect(logs).toHaveLength(1);
+    expect(logs[0]!.templateKey).toBe("QUIZ_RESULT_FULL");
+
+    // Repetição na mesma sessão não reenvia
+    const r6Again = await app.request(
+      "/api/quiz/session",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: cookie,
+        },
+        body: JSON.stringify({
+          step: 6,
+          email: "soemail@exemplo.com.br",
+        }),
+      },
+      env,
+    );
+    expect(r6Again.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(emailCalls).toHaveLength(1);
+
+    // Verifica ausência de phone/name no D1
+    const row = (
+      await db
+        .select()
+        .from(quizSessions)
+        .where(eq(quizSessions.id, d6.quizSessionId))
+        .limit(1)
+    )[0]!;
+    expect(row.email).toBe("soemail@exemplo.com.br");
+    expect(row.phone).toBeNull();
   });
 
   it("IB-021: retorna 400 para payloads inválidos e 429 quando rate limiter bloqueia", async () => {

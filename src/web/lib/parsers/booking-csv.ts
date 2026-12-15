@@ -1,3 +1,4 @@
+import { formatBRL, formatPercent } from "../format"
 import Papa from "papaparse";
 import {
   type AirbnbDateFormat,
@@ -380,8 +381,7 @@ function classifyBookingStatus(
 }
 
 function formatBrl(cents: number): string {
-  const reais = (cents / 100).toFixed(2).replace(".", ",");
-  return `R$ ${reais.replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`;
+  return formatBRL(cents / 100)
 }
 
 /**
@@ -652,7 +652,7 @@ export function parseBookingCsv(text: string): BookingParseResult {
   if (totalCleaningFeeCents > 0) {
     warnings.push({
       code: "CLEANING_FEE_IMPACT",
-      message: `As taxas de limpeza somam ${formatBrl(totalCleaningFeeCents)} (${cleaningFeeSharePct}% da receita bruta) e entram integralmente na base do teto PF (R$ 240 mil × IPCA) e do Carnê-Leão.`,
+      message: `As taxas de limpeza somam ${formatBrl(totalCleaningFeeCents)} (${formatPercent(cleaningFeeSharePct / 100)} da receita bruta) e entram integralmente na base do teto PF (R$ 240.000,00 × IPCA) e do Carnê-Leão.`,
     });
   }
 

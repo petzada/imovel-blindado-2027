@@ -86,7 +86,7 @@ function Reader({ storageKey, slug, inKit, locked }: {
           className="flex min-h-11 items-center justify-center rounded-control text-sm font-semibold hover:underline aria-[current=page]:bg-card aria-[current=page]:text-accent aria-[current=page]:shadow-panel">{label}</Link>)}
     </nav>
     {locked ? <section className="space-y-4 rounded-panel border bg-card p-4 sm:p-6">
-      <h1 className="text-2xl font-semibold">Kit por R$ 47 com 1 clique</h1>
+      <h1 className="text-2xl font-semibold">Kit por R$ 47,00 com 1 clique</h1>
       <p>Confira os comprovantes do Carnê-Leão, concilie os repasses das plataformas e leve ao advogado uma minuta para locações acima de 90 dias.</p>
       <Button asChild><Link to="/app/conta?offer=BUMP_KIT">Ver oferta do Kit Blindagem</Link></Button>
     </section> : <>

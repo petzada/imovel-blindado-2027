@@ -1,3 +1,4 @@
+import { formatBRL } from "@/lib/format"
 import { useEffect, useRef, useState } from "react"
 import { ApiError } from "@/lib/api/client"
 import { requestApproval, getApprovalStatus, type Approval, type AutoPlan, type PixDetails } from "@/lib/api/pix-auto"
@@ -9,9 +10,9 @@ import { Verification } from "./upgrade/Verification"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
 
-type Props = { plan: AutoPlan; busy: boolean; setBusy: (busy: boolean) => void; back: () => void }
+type Props = { initial?: Partial<PixDetails["customer"]>; plan: AutoPlan; busy: boolean; setBusy: (busy: boolean) => void; back: () => void }
 
-export function PixAutoCheckout({ plan, busy, setBusy, back }: Props) {
+export function PixAutoCheckout({ initial, plan, busy, setBusy, back }: Props) {
   const [approval, show] = useState<Approval>()
   const [token, verify] = useState(devToken)
   const [attempt, reset] = useState(0)
@@ -43,11 +44,11 @@ export function PixAutoCheckout({ plan, busy, setBusy, back }: Props) {
   }
 
   return <section className="grid min-w-0 gap-3">
-    <h2 autoFocus tabIndex={-1} className="font-semibold">Pix Automático · R$ {price}/{period}</h2>
+    <h2 autoFocus tabIndex={-1} className="font-semibold">Pix Automático · {formatBRL(price)}/{period}</h2>
     <p>O primeiro pagamento ocorre na autorização. A renovação é automática a cada {period}. Cancele em Minha conta.</p>
     {approval ? <Authorization plan={plan} approval={approval} back={back} /> : <>
       <Button variant="link" disabled={busy} onClick={back}>Alterar plano ou forma de pagamento</Button>
-      <PixAutoAddressForm busy={busy} onSubmit={submit}>
+      <PixAutoAddressForm initial={initial} busy={busy} onSubmit={submit}>
         <Verification key={attempt} onToken={verify} />
         {error && <p role="alert" className="text-danger">{error}</p>}
         <Button variant="pro" type="submit" disabled={!token} loading={busy}>

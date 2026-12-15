@@ -34,7 +34,7 @@ function Stay({ properties, ipcaFactor, pro, taxpayer }: Inputs) {
         <input type="checkbox" checked={taxable} onChange={e => setTaxable(e.target.checked)} />
         Simular como contribuinte de CBS e IBS
       </label>
-      <p className="text-sm text-muted-foreground">Valores integrais dos anúncios selecionados. O enquadramento inicial segue o painel do titular. IR marginal de 27,5%.</p>
+      <p className="text-sm text-muted-foreground">Valores integrais dos anúncios selecionados. O enquadramento inicial segue o painel do titular. IR marginal de 27,50%.</p>
     </Panel>
     {!ids.length ? <p role="status">Selecione ao menos um imóvel para comparar.</p> : <Panel>
       <Highlight label="Variação do caixa líquido mensal com 91 dias ou mais" value={result.totalNetCashDifferenceMonthly} />

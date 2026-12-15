@@ -7,10 +7,17 @@ import {
 } from "@imovelblindado/tax-engine";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { createDb, ipcaHistory, quizSessions } from "../db";
+import { createDb, emailLogs, ipcaHistory, quizSessions } from "../db";
 import type { Env } from "../env";
-import type { FetchLike } from "../lib/millionsend";
+import {
+  buildUnsubscribeUrl,
+  emailRecipientKey,
+  renderQuizResultEmail,
+  TEMPLATE_QUIZ_RESULT_FULL,
+} from "../lib/email-templates";
+import { type FetchLike, sendEmail } from "../lib/millionsend";
 import { runInWaitUntil, sendMetaCapiEvent } from "../lib/tracking-capi";
+import { verifyTurnstileToken } from "../lib/turnstile";
 import { createIpRateLimitMiddleware } from "../middleware/rate-limit";
 import type { AppBindings } from "../middleware/require-auth";
 import {
@@ -76,12 +83,8 @@ export interface QuizAnswers {
   otherIncomeRange?: QuizOtherIncomeRange;
   /** Etapa 5: Como declara hoje as receitas de Airbnb/temporada. */
   declarationStatus?: QuizDeclarationStatus;
-  /** Etapa 6: Nome do lead (opcional). */
-  name?: string;
-  /** Etapa 6: E-mail do lead (obrigatório na etapa 6). */
+  /** Etapa 6: E-mail do lead (obrigatório na etapa 6; sem nome nem WhatsApp). */
   email?: string;
-  /** Etapa 6: WhatsApp do lead (opcional). */
-  phone?: string;
 }
 
 export interface QuizUtmInput {
@@ -119,6 +122,40 @@ export interface PreDiagnosis {
     year2033Monthly: number;
     effectiveRate2027: number;
     effectiveRate2033: number;
+  };
+  pfVsHolding: {
+    year2027: {
+      pfTotalAnnual: number;
+      pfTotalMonthly: number;
+      pfEffectiveRate: number;
+      holdingTotalAnnual: number;
+      holdingTotalMonthly: number;
+      holdingEffectiveRate: number;
+      annualSavingsWithHolding: number;
+    };
+    year2033: {
+      pfTotalAnnual: number;
+      pfTotalMonthly: number;
+      pfEffectiveRate: number;
+      holdingTotalAnnual: number;
+      holdingTotalMonthly: number;
+      holdingEffectiveRate: number;
+      annualSavingsWithHolding: number;
+    };
+    yearlyProjection: Array<{
+      year: number;
+      pfIbsCbsAnnual: number;
+      pfTotalAnnual: number;
+      holdingIbsCbsAnnual: number;
+      holdingTotalAnnual: number;
+      annualSavingsWithHolding: number;
+    }>;
+    totalOperationalSavings2027To2033: number;
+    totalNetSavings2027To2033: number;
+    transitionCostEstimated: number;
+    bestOptionSavings2027Annual: number;
+    bestOptionSavings2027To2033: number;
+    firstAdvantageousYear: number | null;
   };
   recommendation: {
     verdict: HoldingVerdictCode;
@@ -214,9 +251,14 @@ const ALLOWED_ANSWER_KEYS = new Set<string>([
   "rentalProfile",
   "otherIncomeRange",
   "declarationStatus",
-  "name",
   "email",
+]);
+
+/** Campos legados removidos do formulário de captura: ignorados silenciosamente e nunca persistidos. */
+const IGNORED_LEGACY_ANSWER_KEYS = new Set<string>([
+  "name",
   "phone",
+  "whatsapp",
 ]);
 
 function parseCookieMap(cookieHeader: string | null): Map<string, string> {
@@ -294,7 +336,7 @@ function validateAnswersPatch(
   const patch: QuizAnswers = {};
 
   for (const key of Object.keys(obj)) {
-    if (!ALLOWED_ANSWER_KEYS.has(key)) {
+    if (!ALLOWED_ANSWER_KEYS.has(key) && !IGNORED_LEGACY_ANSWER_KEYS.has(key)) {
       issues.push(`answers.${key} não é um campo permitido`);
     }
   }
@@ -366,11 +408,6 @@ function validateAnswersPatch(
     }
   }
 
-  const name = cleanOptionalString(obj.name, 120, "answers.name", issues);
-  if (name !== undefined) {
-    patch.name = name;
-  }
-
   if (obj.email !== undefined && obj.email !== null && obj.email !== "") {
     if (typeof obj.email !== "string") {
       issues.push("answers.email deve ser string");
@@ -382,11 +419,6 @@ function validateAnswersPatch(
         patch.email = normalizedEmail;
       }
     }
-  }
-
-  const phone = cleanOptionalString(obj.phone, 30, "answers.phone", issues);
-  if (phone !== undefined) {
-    patch.phone = phone;
   }
 
   return patch;
@@ -644,6 +676,46 @@ export function computeQuizPreDiagnosis(
       effectiveRate2027,
       effectiveRate2033,
     },
+    pfVsHolding: {
+      year2027: {
+        pfTotalAnnual: y2027.pf.totalCostAnnual,
+        pfTotalMonthly: y2027.pf.totalCostMonthly,
+        pfEffectiveRate: y2027.pf.effectiveBurdenRate,
+        holdingTotalAnnual: y2027.holding.totalCostAnnual,
+        holdingTotalMonthly: y2027.holding.totalCostMonthly,
+        holdingEffectiveRate: y2027.holding.effectiveBurdenRate,
+        annualSavingsWithHolding: y2027.annualSavingsWithHolding,
+      },
+      year2033: {
+        pfTotalAnnual: y2033.pf.totalCostAnnual,
+        pfTotalMonthly: y2033.pf.totalCostMonthly,
+        pfEffectiveRate: y2033.pf.effectiveBurdenRate,
+        holdingTotalAnnual: y2033.holding.totalCostAnnual,
+        holdingTotalMonthly: y2033.holding.totalCostMonthly,
+        holdingEffectiveRate: y2033.holding.effectiveBurdenRate,
+        annualSavingsWithHolding: y2033.annualSavingsWithHolding,
+      },
+      yearlyProjection: simulation.holdingComparison.projections.map((p) => ({
+        year: p.year,
+        pfIbsCbsAnnual: p.pf.ibsCbsAnnual,
+        pfTotalAnnual: p.pf.totalCostAnnual,
+        holdingIbsCbsAnnual: p.holding.ibsCbsAnnual,
+        holdingTotalAnnual: p.holding.totalCostAnnual,
+        annualSavingsWithHolding: p.annualSavingsWithHolding,
+      })),
+      totalOperationalSavings2027To2033:
+        simulation.holdingComparison.totalOperationalSavings2027To2033,
+      totalNetSavings2027To2033:
+        simulation.holdingComparison.totalNetSavings2027To2033,
+      transitionCostEstimated:
+        simulation.holdingComparison.transitionCosts.totalTransitionCost,
+      bestOptionSavings2027Annual: Math.abs(y2027.annualSavingsWithHolding),
+      bestOptionSavings2027To2033: Math.abs(
+        simulation.holdingComparison.totalOperationalSavings2027To2033,
+      ),
+      firstAdvantageousYear:
+        simulation.holdingComparison.firstAdvantageousYear,
+    },
     recommendation: {
       verdict: simulation.holdingComparison.verdict,
       headline: simulation.holdingComparison.verdictHeadline,
@@ -733,7 +805,33 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
       issues.push("step deve ser um inteiro entre 1 e 6");
     }
 
-    const answersPatch = validateAnswersPatch(body.answers, issues);
+    const answersPatch =
+      body.answers === undefined && step === 6 && typeof body.email === "string"
+        ? {}
+        : validateAnswersPatch(body.answers, issues);
+
+    // Aceita também `email` na raiz na etapa 6 (além de `answers.email`)
+    if (
+      answersPatch.email === undefined &&
+      body.email !== undefined &&
+      body.email !== null &&
+      body.email !== ""
+    ) {
+      if (typeof body.email !== "string") {
+        issues.push("email deve ser string");
+      } else {
+        const normalizedRootEmail = body.email.trim().toLowerCase();
+        if (
+          !EMAIL_REGEX.test(normalizedRootEmail) ||
+          normalizedRootEmail.length > 180
+        ) {
+          issues.push("email inválido");
+        } else {
+          answersPatch.email = normalizedRootEmail;
+        }
+      }
+    }
+
     const utm = validateUtm(body.utm, issues);
     const fbpInput = cleanOptionalString(body.fbp, 200, "fbp", issues);
     const fbcInput = cleanOptionalString(body.fbc, 200, "fbc", issues);
@@ -750,6 +848,31 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
     }
 
     const validStep = step as number;
+    const clientIp = getClientIp(c.req.raw.headers);
+
+    if (validStep === 6) {
+      const turnstileToken =
+        typeof body.turnstileToken === "string"
+          ? body.turnstileToken
+          : c.req.header("cf-turnstile-response");
+      const turnstile = await verifyTurnstileToken(
+        turnstileToken,
+        clientIp,
+        c.env.TURNSTILE_SECRET_KEY,
+        c.env,
+        fetchImpl,
+      );
+      if (!turnstile.ok) {
+        return c.json(
+          {
+            code: "TURNSTILE_FAILED",
+            errorCodes: turnstile.errorCodes ?? ["verification-failed"],
+          },
+          400,
+        );
+      }
+    }
+
     const db = createDb(c.env.DB);
     const nowMs = now();
     const cookies = parseCookieMap(c.req.raw.headers.get("cookie"));
@@ -777,10 +900,13 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
       ...existingStored.answers,
       ...answersPatch,
     };
+    // Garante que campos legados (name/phone/whatsapp) nunca sejam persistidos
+    delete (mergedAnswers as Record<string, unknown>).name;
+    delete (mergedAnswers as Record<string, unknown>).phone;
+    delete (mergedAnswers as Record<string, unknown>).whatsapp;
 
     const effectiveEmail =
       mergedAnswers.email ?? existingRow?.email?.trim().toLowerCase() ?? null;
-    const effectivePhone = mergedAnswers.phone ?? existingRow?.phone ?? null;
 
     if (validStep === 6) {
       // O Pré-Diagnóstico só é calculado com as 5 respostas reais (nada de
@@ -889,7 +1015,7 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
     if (existingRow) {
       const updateValues = {
         email: effectiveEmail,
-        phone: effectivePhone,
+        phone: null,
         utmSource: resolvedUtmSource,
         utmMedium: resolvedUtmMedium,
         utmCampaign: resolvedUtmCampaign,
@@ -941,7 +1067,7 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
       await db.insert(quizSessions).values({
         id: sessionId,
         email: effectiveEmail,
-        phone: effectivePhone,
+        phone: null,
         utmSource: resolvedUtmSource,
         utmMedium: resolvedUtmMedium,
         utmCampaign: resolvedUtmCampaign,
@@ -964,7 +1090,6 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
     );
 
     if (shouldDispatchLeadCapi && leadEventId && effectiveEmail) {
-      const clientIp = getClientIp(c.req.raw.headers);
       const userAgent = c.req.header("user-agent") ?? undefined;
       const sourceUrl = eventSourceUrl || c.req.header("referer") || undefined;
 
@@ -978,8 +1103,6 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
             eventSourceUrl: sourceUrl,
             userData: {
               email: effectiveEmail,
-              phone: effectivePhone,
-              name: mergedAnswers.name ?? null,
               clientIpAddress: clientIp ?? null,
               clientUserAgent: userAgent ?? null,
               fbp: resolvedFbp,
@@ -994,6 +1117,93 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
           fetchImpl,
         ),
       );
+    }
+
+    // E-mail "Seu resultado completo" 1x via MillionSend (claim atômico em email_logs)
+    if (completed && preDiagnosis && effectiveEmail) {
+      const recipientKey = emailRecipientKey(effectiveEmail);
+      let claimedResultEmail = false;
+      try {
+        await db.insert(emailLogs).values({
+          recipientKey,
+          templateKey: TEMPLATE_QUIZ_RESULT_FULL,
+          millionsendId: null,
+          sentAt: nowMs,
+        });
+        claimedResultEmail = true;
+      } catch {
+        // Já enviado anteriormente para este e-mail -> não reenvia
+        claimedResultEmail = false;
+      }
+
+      if (claimedResultEmail) {
+        const baseUrl = (
+          c.env.BETTER_AUTH_URL?.trim() || new URL(c.req.url).origin
+        ).replace(/\/$/, "");
+        const resultUrl = `${baseUrl}/checkout`;
+        const diagnosisSnapshot = preDiagnosis;
+        const emailSnapshot = effectiveEmail;
+
+        runInWaitUntil(
+          c,
+          (async () => {
+            try {
+              const unsubscribeUrl = await buildUnsubscribeUrl(
+                c.env,
+                emailSnapshot,
+              );
+              const rendered = renderQuizResultEmail({
+                ipcaReferenceMonth: diagnosisSnapshot.ipcaReferenceMonth,
+                ipcaFactor: diagnosisSnapshot.ipcaFactor,
+                assumedInputs: diagnosisSnapshot.assumedInputs,
+                pfTrigger: diagnosisSnapshot.pfTrigger,
+                estimatedIbsCbs: diagnosisSnapshot.estimatedIbsCbs,
+                pfVsHolding: diagnosisSnapshot.pfVsHolding,
+                recommendation: diagnosisSnapshot.recommendation,
+                resultUrl,
+                unsubscribeUrl,
+              });
+              const sent = await sendEmail(
+                c.env,
+                {
+                  to: emailSnapshot,
+                  subject: rendered.subject,
+                  html: rendered.html,
+                  text: rendered.text,
+                  idempotencyKey: `quiz-result:${sessionId}`,
+                },
+                fetchImpl,
+              );
+              await db
+                .update(emailLogs)
+                .set({ millionsendId: sent.id })
+                .where(
+                  and(
+                    eq(emailLogs.recipientKey, recipientKey),
+                    eq(emailLogs.templateKey, TEMPLATE_QUIZ_RESULT_FULL),
+                  ),
+                );
+            } catch (err) {
+              console.error(
+                "[quiz] falha ao enviar e-mail de resultado completo",
+                err instanceof Error ? err.message : String(err),
+              );
+              try {
+                await db
+                  .delete(emailLogs)
+                  .where(
+                    and(
+                      eq(emailLogs.recipientKey, recipientKey),
+                      eq(emailLogs.templateKey, TEMPLATE_QUIZ_RESULT_FULL),
+                    ),
+                  );
+              } catch {
+                // Ignora falha ao liberar claim
+              }
+            }
+          })(),
+        );
+      }
     }
 
     const response: QuizSessionResponse = {

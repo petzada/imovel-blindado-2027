@@ -1,3 +1,4 @@
+import { formatMonth } from "@/lib/format"
 import { ExportDossierButton } from "@/components/ExportDossierButton"
 import { Link, useOutletContext } from "react-router-dom"
 import { ArrowRight, HousePlus } from "lucide-react"
@@ -92,7 +93,7 @@ export default function Dashboard() {
             <Amount label="Limite adicional · 120%" value={surge} />
             {annual < ceiling && <Amount label="Margem até o teto" value={ceiling - annual} />}
           </dl>
-          <p className="text-sm text-muted-foreground">IPCA até {ipca.data.referenceMonth} · BCB, série SGS 433</p>
+          <p className="text-sm text-muted-foreground">IPCA até {formatMonth(ipca.data.referenceMonth)} · BCB, série SGS 433</p>
         </Card>
         <Card className="min-w-0 space-y-4 p-4 sm:p-6">
           <CardTitle>CBS e IBS estimados · 2027</CardTitle>

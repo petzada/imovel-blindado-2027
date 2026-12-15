@@ -1,3 +1,5 @@
+import { formatMonth } from "@/lib/format"
+import { decimal } from "@/lib/format"
 import { useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { FileUp } from "lucide-react"
@@ -119,7 +121,7 @@ function Preview({ source, parsed, name, reset }: { source: Source; parsed: Airb
       <Input inputMode="decimal" placeholder="0,00" value={value} aria-invalid={cents === null}
         aria-describedby={cents === null ? id + "-error" : undefined}
         onBlur={() => {
-          if (value && cents !== null) setDraft(prev => ({ ...prev, [id]: reais(cents).toFixed(2).replace(".", ",") }))
+          if (value && cents !== null) setDraft(prev => ({ ...prev, [id]: decimal.format(reais(cents)) }))
         }}
         onChange={e => setDraft({ ...draft, [id]: e.target.value })} />
       {cents === null && <span id={id + "-error"} className="text-danger">Use um valor positivo com até duas casas decimais.</span>}
@@ -163,7 +165,7 @@ function Preview({ source, parsed, name, reset }: { source: Source; parsed: Airb
         }
         const result = closeMonth(month, totals, parseCents(draft[ym] ?? "") ?? 0)
         return <Card key={ym} className="space-y-4 p-4 sm:p-6">
-          <h3 className="text-lg font-semibold">{ym} · {month.distinctListings.length} anúncio(s)</h3>
+          <h3 className="text-lg font-semibold">{formatMonth(ym)} · {month.distinctListings.length} anúncio(s)</h3>
           <Summary row={month} />
           <p className="text-sm">Despesas opcionais do locador. A taxa da plataforma já foi considerada.</p>
           {rows.map(([prefix, row]) => <fieldset key={prefix} className="min-w-0">

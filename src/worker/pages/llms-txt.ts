@@ -5,6 +5,7 @@ import {
   LEGAL_CONSTANTS,
 } from "@imovelblindado/tax-engine";
 import { Hono } from "hono";
+import { formatBRL, formatPercentFromRate } from "../lib/format";
 import type { AppBindings } from "../middleware/require-auth";
 
 export const GEO_ARTICLE_SLUGS = [
@@ -14,18 +15,8 @@ export const GEO_ARTICLE_SLUGS = [
   "/carne-leao-airbnb-taxa-limpeza",
 ] as const;
 
-function pct(rate: number): string {
-  return `${(rate * 100).toFixed(2).replace(".", ",")}%`;
-}
-
-function brl(value: number): string {
-  return value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
+const pct = (rate: number): string => formatPercentFromRate(rate, 2);
+const brl = (value: number): string => formatBRL(value);
 
 const PROJECTION_YEARS = [2027, 2028, 2029, 2030, 2031, 2032, 2033] as const;
 
@@ -54,8 +45,8 @@ export function renderLlmsTxt(origin: string): string {
     `- [Sitemap XML](${base}/sitemap.xml): Índice estruturado das páginas públicas.`,
     "",
     "## Artigos-Guia Técnicos (GEO)",
-    `- [Reforma Tributária no Airbnb em 2027 (LC 214/2025)](${base}/reforma-tributaria-airbnb-2027): Gatilho PF (>3 imóveis e > R$ 240.000 + IPCA), estouro +20% no ano corrente, alíquotas 2027–2033 e CNPJ Técnico.`,
-    `- [PF ou Holding Patrimonial para Aluguel em 2027?](${base}/pf-ou-holding-aluguel-2027): Comparativo Lucro Presumido (7,68%–10,88% IRPJ+CSLL + CBS/IBS desde o 1º imóvel), ITBI na integralização (Tema 796 STF) e Lei 15.270/2025 (IRRF 10% > R$ 50k/mês e IRPFM > R$ 600k/ano).`,
+    `- [Reforma Tributária no Airbnb em 2027 (LC 214/2025)](${base}/reforma-tributaria-airbnb-2027): Gatilho PF (>3 imóveis e > R$ 240.000,00 + IPCA), estouro +20% no ano corrente, alíquotas 2027–2033 e CNPJ Técnico.`,
+    `- [PF ou Holding Patrimonial para Aluguel em 2027?](${base}/pf-ou-holding-aluguel-2027): Comparativo Lucro Presumido (7,68%–10,88% IRPJ+CSLL + CBS/IBS desde o 1º imóvel), ITBI na integralização (Tema 796 STF) e Lei 15.270/2025 (IRRF 10% > R$ 50.000,00/mês e IRPFM > R$ 600.000,00/ano).`,
     `- [Regra dos 90 Dias na Locação por Temporada (Art. 253 vs. Art. 261)](${base}/regra-90-dias-locacao-temporada): Diferença entre 6,30% sem redutor (<=90d) e 3,15% com Redutor Social (>90d), Ponto de Indiferença e Art. 487 (3,65% irretratável).`,
     `- [Carnê-Leão no Airbnb e a Armadilha da Taxa de Limpeza](${base}/carne-leao-airbnb-taxa-limpeza): O que entra na receita bruta, deduções legais (IN RFB 1.500/2014), redutor IRPF Lei 15.270/2025 e por que diarista avulsa não deduz.`,
     "",
@@ -67,7 +58,7 @@ export function renderLlmsTxt(origin: string): string {
     `- Locação Residencial > 90 dias (LC 214/2025, Art. 260 e Art. 261): redução de 70% (paga 30% da alíquota padrão) + Redutor Social de R$ 600,00/mês/imóvel corrigido pelo IPCA (${brl(thresholds.socialReducerMonthly)}/mês na referência dez/2026).`,
     `- Copropriedade e Tributação Parcial (LC 214/2025, Art. 263 §3º): cada imóvel em condomínio conta para cada coproprietário; a tributação e o Redutor Social incidem proporcionalmente apenas sobre a fração ideal do coproprietário contribuinte.`,
     `- Regime de Transição de Contratos Antigos (LC 214/2025, Art. 487): opção irretratável por 3,65% sobre a receita bruta (sem créditos e sem Redutor Social) para contratos de prazo determinado firmados antes de 16/01/2025 (contratos comerciais com registro até 31/12/2025).`,
-    `- IRPF 2026/2027 + Lei 15.270/2025 (Art. 3º-A Lei 9.250/95): faixa máxima de ${(topBracket.rate * 100).toFixed(1).replace(".", ",")}% acima de ${brl(4664.68)} (parcela a deduzir ${brl(topBracket.deduction)}); isenção efetiva mensal até R$ 5.000,00 e redutor decrescente até R$ 7.350,00.`,
+    `- IRPF 2026/2027 + Lei 15.270/2025 (Art. 3º-A Lei 9.250/95): faixa máxima de ${formatPercentFromRate(topBracket.rate, 1)} acima de ${brl(4664.68)} (parcela a deduzir ${brl(topBracket.deduction)}); isenção efetiva mensal até R$ 5.000,00 e redutor decrescente até R$ 7.350,00.`,
     `- Dividendos e IRPFM (Lei 15.270/2025): IRRF de 10% quando dividendos mensais da mesma PJ > R$ 50.000,00; Imposto Mínimo (IRPFM) progressivo de 0% a 10% sobre renda global anual entre R$ 600.000,00 e R$ 1.200.000,00.`,
     "",
     "## Cronograma de Alíquotas CBS + IBS (Cenário Base 27,50% em 2033)",

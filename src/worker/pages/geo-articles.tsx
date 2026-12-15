@@ -8,6 +8,7 @@ import {
 import { Hono } from "hono";
 import { raw } from "hono/html";
 import type { JSX } from "hono/jsx/jsx-runtime";
+import { formatBRL, formatPercentFromRate } from "../lib/format";
 import type { AppBindings } from "../middleware/require-auth";
 
 const PUBLISHED_DATE = "2026-12-14";
@@ -21,18 +22,8 @@ const rampRows = PROJECTION_YEARS.map((year) => ({
   rates: getIvaRatesForYear(year, "BASE"),
 }));
 
-function pct(rate: number): string {
-  return `${(rate * 100).toFixed(2).replace(".", ",")}%`;
-}
-
-function brl(value: number): string {
-  return value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
+const pct = (rate: number): string => formatPercentFromRate(rate, 2);
+const brl = (value: number): string => formatBRL(value);
 
 const css = `
 *{box-sizing:border-box}
@@ -100,7 +91,7 @@ const ARTICLES: Record<string, GeoArticleDef> = {
     title:
       "Reforma Tributária no Airbnb em 2027: Alíquotas CBS/IBS, Gatilho PF e Cronograma 2027–2033",
     description:
-      "Guia matemático e jurídico sobre o impacto da LC 214/2025 no aluguel por temporada (Airbnb e Booking) em 2027: gatilho de >3 imóveis e R$ 240.000 + IPCA, alíquota de 6,30% a 16,50% e copropriedade.",
+      "Guia matemático e jurídico sobre o impacto da LC 214/2025 no aluguel por temporada (Airbnb e Booking) em 2027: gatilho de >3 imóveis e R$ 240.000,00 + IPCA, alíquota de 6,30% a 16,50% e copropriedade.",
     faqs: [
       [
         "Quem aluga no Airbnb na Pessoa Física paga CBS e IBS em 2027?",
@@ -239,11 +230,11 @@ const ARTICLES: Record<string, GeoArticleDef> = {
     faqs: [
       [
         "Holding patrimonial tem isenção de CBS e IBS até 3 imóveis?",
-        "Não. A isenção do Art. 251 (até 3 imóveis ou até R$ 240.000 + IPCA) vale apenas para Pessoa Física. A Pessoa Jurídica/Holding é contribuinte de CBS e IBS desde o 1º imóvel alugado.",
+        "Não. A isenção do Art. 251 (até 3 imóveis ou até R$ 240.000,00 + IPCA) vale apenas para Pessoa Física. A Pessoa Jurídica/Holding é contribuinte de CBS e IBS desde o 1º imóvel alugado.",
       ],
       [
         "Qual é a carga tributária da Holding no Lucro Presumido em 2027?",
-        "Sobre a receita bruta de locação própria, incidem IRPJ (4,80%) + CSLL (2,88%) = 7,68% até R$ 62.500/mês (com adicional de 3,20% sobre o excedente, chegando a 10,88%), somados à CBS/IBS (6,30% no Airbnb ou 3,15% em longa duração em 2027, subindo até 16,50% ou 8,25% em 2033) e aos custos de contabilidade e ITBI de integralização.",
+        "Sobre a receita bruta de locação própria, incidem IRPJ (4,80%) + CSLL (2,88%) = 7,68% até R$ 62.500,00/mês (com adicional de 3,20% sobre o excedente, chegando a 10,88%), somados à CBS/IBS (6,30% no Airbnb ou 3,15% em longa duração em 2027, subindo até 16,50% ou 8,25% em 2033) e aos custos de contabilidade e ITBI de integralização.",
       ],
       [
         "Como a Lei 15.270/2025 afeta os dividendos da Holding?",
@@ -277,26 +268,26 @@ const ARTICLES: Record<string, GeoArticleDef> = {
           <tbody>
             <tr>
               <td>
-                <strong>3 studios Airbnb</strong> (R$ 27.000/mês, sem outra renda)
+                <strong>3 studios Airbnb</strong> (R$ 27.000,00/mês, sem outra renda)
               </td>
               <td class="num">R$ 4.453,77/mês</td>
               <td class="num">R$ 4.124,60/mês</td>
               <td class="num">R$ 4.453,77/mês</td>
               <td class="num">R$ 7.128,00/mês</td>
               <td>
-                <strong>Manter na PF</strong> (integralização ~R$ 51,5k não se paga)
+                <strong>Manter na PF</strong> (integralização ~R$ 51.500,00 não se paga)
               </td>
             </tr>
             <tr>
               <td>
-                <strong>5 imóveis Airbnb</strong> (R$ 35.000/mês + R$ 15k salário)
+                <strong>5 imóveis Airbnb</strong> (R$ 35.000,00/mês + R$ 15.000,00 salário)
               </td>
               <td class="num">R$ 8.955,00/mês</td>
               <td class="num">R$ 5.093,00/mês</td>
               <td class="num">~R$ 12.250,00/mês</td>
               <td class="num">~R$ 8.388,00/mês</td>
               <td>
-                <strong>Holding compensa</strong> (economia R$ 46.344/ano)
+                <strong>Holding compensa</strong> (economia R$ 46.344,00/ano)
               </td>
             </tr>
           </tbody>
@@ -318,8 +309,8 @@ const ARTICLES: Record<string, GeoArticleDef> = {
           <li>
             <strong>IRPJ + CSLL (Lucro Presumido):</strong> base presumida de
             32% → IRPJ 4,80% + CSLL 2,88% = <strong>7,68%</strong> sobre a
-            receita bruta até R$ 62.500/mês; adicional de 10% sobre o lucro
-            presumido excedente a R$ 20.000/mês eleva a alíquota marginal para{" "}
+            receita bruta até R$ 62.500,00/mês; adicional de 10% sobre o lucro
+            presumido excedente a R$ 20.000,00/mês eleva a alíquota marginal para{" "}
             <strong>10,88%</strong>.
           </li>
         </ul>
@@ -351,7 +342,7 @@ const ARTICLES: Record<string, GeoArticleDef> = {
       ],
       [
         "Vale a pena optar pelo Art. 487 (alíquota fixa de 3,65%) em contratos antigos?",
-        "Depende do vencimento do contrato. Para um contrato residencial de R$ 5.000/mês que vence em 2028, o Art. 487 (3,65% bruto = R$ 182,50/mês) é 33% MAIS CARO que o Regime Regular com Redutor Social (R$ 136,91/mês) — e a opção é irretratável. Já contratos comerciais longos até 2035 podem economizar mais de R$ 35.000.",
+        "Depende do vencimento do contrato. Para um contrato residencial de R$ 5.000,00/mês que vence em 2028, o Art. 487 (3,65% bruto = R$ 182,50/mês) é 33% MAIS CARO que o Regime Regular com Redutor Social (R$ 136,91/mês) — e a opção é irretratável. Já contratos comerciais longos até 2035 podem economizar mais de R$ 35.000,00.",
       ],
     ],
     renderBody: () => (
@@ -433,7 +424,7 @@ const ARTICLES: Record<string, GeoArticleDef> = {
           </thead>
           <tbody>
             <tr>
-              <td>Residencial R$ 5.000/mês até 10/10/2028 (22 meses)</td>
+              <td>Residencial R$ 5.000,00/mês até 10/10/2028 (22 meses)</td>
               <td class="num">R$ 182,50/mês (R$ 4.015,00)</td>
               <td class="num">R$ 136,91/mês (R$ 3.012,11)</td>
               <td>
@@ -441,11 +432,11 @@ const ARTICLES: Record<string, GeoArticleDef> = {
               </td>
             </tr>
             <tr>
-              <td>Comercial R$ 20.000/mês até 31/12/2035 (9 anos)</td>
+              <td>Comercial R$ 20.000,00/mês até 31/12/2035 (9 anos)</td>
               <td class="num">R$ 730,00/mês fixo</td>
-              <td class="num">R$ 630/mês (2027) → R$ 1.650/mês (2033+)</td>
+              <td class="num">R$ 630,00/mês (2027) → R$ 1.650,00/mês (2033+)</td>
               <td>
-                <strong>Avaliar adesão</strong> (economia &gt; R$ 35.000)
+                <strong>Avaliar adesão</strong> (economia &gt; R$ 35.000,00)
               </td>
             </tr>
           </tbody>
@@ -464,7 +455,7 @@ const ARTICLES: Record<string, GeoArticleDef> = {
     faqs: [
       [
         "A taxa de limpeza cobrada no Airbnb entra no Carnê-Leão e no limite de 2027?",
-        "Sim. Todo valor cobrado do hóspede (diária + taxa de limpeza) compõe a receita bruta tanto para o Carnê-Leão (IRPF) quanto para o gatilho PF da LC 214/2025 (R$ 240.000 + IPCA).",
+        "Sim. Todo valor cobrado do hóspede (diária + taxa de limpeza) compõe a receita bruta tanto para o Carnê-Leão (IRPF) quanto para o gatilho PF da LC 214/2025 (R$ 240.000,00 + IPCA).",
       ],
       [
         "Posso abater o pagamento da diarista avulsa no Carnê-Leão?",
@@ -550,7 +541,7 @@ const ARTICLES: Record<string, GeoArticleDef> = {
               return (
                 <tr>
                   <td>{label}</td>
-                  <td class="num">{(bracket.rate * 100).toFixed(1).replace(".", ",")}%</td>
+                  <td class="num">{formatPercentFromRate(bracket.rate, 1)}</td>
                   <td class="num">{brl(bracket.deduction)}</td>
                 </tr>
               );

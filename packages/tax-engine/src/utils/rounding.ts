@@ -53,3 +53,16 @@ export function clampFraction(value: number): number {
   }
   return value;
 }
+
+const BRL_TEXT_FORMATTER = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+/** Formata reais para texto explicativo no padrão pt-BR (`R$ 12.345,67`, espaço normal). */
+export function formatBrlText(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return BRL_TEXT_FORMATTER.format(safe).replace(/\u00a0/g, " ");
+}

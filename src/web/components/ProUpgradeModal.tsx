@@ -2,7 +2,6 @@ import { useRef, useState } from "react"
 import { getBilling, type Billing } from "@/lib/api/billing"
 import { useResource } from "@/hooks/useResource"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog"
-import { LegalDisclaimer } from "./brand/LegalDisclaimer"
 import { Button } from "./ui/button"
 import { Failure, Loading } from "./RequestState"
 import { Checkout } from "./upgrade/Checkout"
@@ -41,7 +40,7 @@ function Offer(props: Props) {
   const [busy, setBusy] = useState(false)
   const opener = useRef(document.activeElement)
   const [title, description] = props.kit
-    ? ["Kit Blindagem · R$ 47", "Pagamento único. Receba o checklist do Carnê-Leão, o guia do extrato Airbnb e minutas para contratos acima de 90 dias."]
+    ? ["Kit Blindagem · R$ 47,00", "Pagamento único. Receba o checklist do Carnê-Leão, o guia do extrato Airbnb e minutas para contratos acima de 90 dias."]
     : benefits[props.triggerFeature]
   const close = () => { if (!busy) props.onOpenChange(false) }
   const content = (billing: Billing) => {
@@ -66,7 +65,6 @@ function Offer(props: Props) {
       {props.preview}
       {props.billing ? content(props.billing) : <BillingLoader>{content}</BillingLoader>}
       <Button variant="link" disabled={busy} onClick={close}>Agora não, manter meu acesso atual</Button>
-      <LegalDisclaimer variant="compact" />
     </DialogContent>
   </Dialog>
 }

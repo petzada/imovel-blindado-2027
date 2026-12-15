@@ -93,7 +93,7 @@ export default function AccountBilling() {
     </div>
     <Card className="space-y-2 p-4 sm:p-6">
       <CardTitle>Kit Blindagem</CardTitle>
-      {hasBumpKit ? <p>Disponível no Guia.</p> : <Button variant="link" className="px-0" onClick={() => setParams({ offer: "BUMP_KIT" })}>Conhecer o Kit por R$ 47</Button>}
+      {hasBumpKit ? <p>Disponível no Guia.</p> : <Button variant="link" className="px-0" onClick={() => setParams({ offer: "BUMP_KIT" })}>Conhecer o Kit por R$ 47,00</Button>}
     </Card>
     <Card className="space-y-3 p-4 sm:p-6">
       <CardTitle>Histórico de pedidos</CardTitle>

@@ -14,10 +14,10 @@ export const questions = [
     key: "annualRevenueRange",
     title: "Qual é o seu faturamento bruto anual aproximado com locações (somando diárias + taxas de limpeza)?",
     options: [
-      ["UP_TO_150K", "Até R$ 150 mil/ano"],
-      ["150K_TO_260K", "De R$ 150 mil a R$ 260 mil/ano"],
-      ["260K_TO_400K", "De R$ 260 mil a R$ 400 mil/ano"],
-      ["ABOVE_400K", "Acima de R$ 400 mil/ano"],
+      ["UP_TO_150K", "Até R$ 150.000,00/ano"],
+      ["150K_TO_260K", "De R$ 150.000,00 a R$ 260.000,00/ano"],
+      ["260K_TO_400K", "De R$ 260.000,00 a R$ 400.000,00/ano"],
+      ["ABOVE_400K", "Acima de R$ 400.000,00/ano"],
     ],
   },
   {
@@ -34,9 +34,9 @@ export const questions = [
     title: "Você possui outra fonte de renda tributável na Pessoa Física (salário, pró-labore, clínica, consultoria)?",
     options: [
       ["NONE", "Não, vivo dos aluguéis"],
-      ["UP_TO_7350", "Sim, até R$ 7.350/mês"],
-      ["ABOVE_7350", "Sim, acima de R$ 7.350/mês (alíquota 27,5%)"],
-      ["ABOVE_600K_YEAR", "Renda global acima de R$ 600 mil/ano"],
+      ["UP_TO_7350", "Sim, até R$ 7.350,00/mês"],
+      ["ABOVE_7350", "Sim, acima de R$ 7.350,00/mês (alíquota 27,50%)"],
+      ["ABOVE_600K_YEAR", "Renda global acima de R$ 600.000,00/ano"],
     ],
   },
   {
@@ -52,10 +52,15 @@ export const questions = [
 
 export type Answers = Record<string, string>
 export type Diagnosis = {
+  ipcaFactor: number
   ipcaReferenceMonth: string
   assumedInputs: { propertyCount: number; alreadyUsesPj: boolean; annualRevenueBrl: number }
   pfTrigger: { status: "GREEN" | "YELLOW" | "RED"; message: string; thresholdRevenueAnnual: number }
   estimatedIbsCbs: { year2027Annual: number; year2033Annual: number }
+  pfVsHolding: {
+    year2027: { pfTotalAnnual: number; holdingTotalAnnual: number; annualSavingsWithHolding: number }
+    yearlyProjection: { year: number; pfIbsCbsAnnual: number; holdingIbsCbsAnnual: number; pfTotalAnnual: number; holdingTotalAnnual: number }[]
+  }
   recommendation: { headline: string; summary: string }
 }
 

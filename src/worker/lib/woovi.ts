@@ -23,7 +23,8 @@ export interface WooviCustomerInput {
   name: string;
   email: string;
   taxId: string;
-  phone: string;
+  /** Opcional: a Woovi só documenta o endereço como obrigatório no Pix Automático. */
+  phone?: string;
   address: WooviAddressInput;
 }
 
@@ -402,7 +403,9 @@ export async function createWooviPixAutoSubscription(
           name: input.customer.name,
           email: input.customer.email,
           taxID: input.customer.taxId.replace(/\D/g, ""),
-          phone: input.customer.phone.replace(/\D/g, ""),
+          ...(input.customer.phone?.replace(/\D/g, "")
+            ? { phone: input.customer.phone.replace(/\D/g, "") }
+            : {}),
           address: {
             zipcode: input.customer.address.zipcode.replace(/\D/g, ""),
             street: input.customer.address.street,

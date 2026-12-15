@@ -23,6 +23,12 @@ import {
   resolveEncryptionKey,
   timingSafeEqual,
 } from "../lib/crypto";
+import {
+  buildInstallmentTable,
+  MIN_INSTALLMENT_CENTS,
+  resolveCardChargeTotalCents,
+  resolveCardInstallmentMonthlyRatePct,
+} from "../lib/installments";
 import type { FetchLike } from "../lib/millionsend";
 import { provisionAfterPaidOrder } from "../lib/provisioning";
 import { runInWaitUntil, sendMetaCapiEvent } from "../lib/tracking-capi";
@@ -39,6 +45,16 @@ import {
 import { createIpRateLimitMiddleware } from "../middleware/rate-limit";
 import type { AppBindings } from "../middleware/require-auth";
 
+/**
+ * Política de parcelamento no cartão (juros embutidos — tabela Price):
+ * - 1x = à vista sem juros (`totalCents = baseAmountCents`).
+ * - 2x..12x = fórmula Price com taxa mensal configurável via env
+ *   `CARD_INSTALLMENT_MONTHLY_RATE_PCT` (default `2.99` % ao mês), arredondando
+ *   cada parcela para cima ao centavo; `totalCents = parcela × n`.
+ * - O cliente nunca informa o valor: `GET /api/checkout/installments?product=...&bump=0|1`
+ *   e os POSTs de checkout sempre recomputam `totalCents` a partir do catálogo server-side
+ *   e cobram `totalCents` com `passFeesToCustomer: false`.
+ */
 export const FRONT_PRICE_CENTS = 9700; // R$ 97,00
 export const BUMP_PRICE_CENTS = 4700; // R$ 47,00
 export const ORDER_OWNERSHIP_COOKIE = "ib_order";
@@ -144,6 +160,61 @@ export const SAAS_PLANS = {
 } as const;
 
 export type SaasPlanKey = keyof typeof SAAS_PLANS;
+
+/**
+ * Catálogo server-side de produtos/planos elegíveis para consulta de parcelamento
+ * em `GET /api/checkout/installments?product=<chave>&bump=0|1`.
+ */
+export const CHECKOUT_INSTALLMENT_CATALOG = {
+  FRONT: {
+    baseAmountCents: FRONT_PRICE_CENTS,
+    allowsBump: true,
+    maxInstallments: 12,
+  },
+  FRONT_LITE: {
+    baseAmountCents: FRONT_PRICE_CENTS,
+    allowsBump: true,
+    maxInstallments: 12,
+  },
+  PRO_ANNUAL_297: {
+    baseAmountCents: OTO_PLANS.PRO_ANNUAL_297.amountCents,
+    allowsBump: false,
+    maxInstallments: OTO_PLANS.PRO_ANNUAL_297.maxInstallments,
+  },
+  PRO_SEMI_197: {
+    baseAmountCents: OTO_PLANS.PRO_SEMI_197.amountCents,
+    allowsBump: false,
+    maxInstallments: OTO_PLANS.PRO_SEMI_197.maxInstallments,
+  },
+  PRO_MONTHLY_39: {
+    baseAmountCents: OTO_PLANS.PRO_MONTHLY_39.amountCents,
+    allowsBump: false,
+    maxInstallments: OTO_PLANS.PRO_MONTHLY_39.maxInstallments,
+  },
+  SAAS_ANNUAL_397: {
+    baseAmountCents: SAAS_PLANS.SAAS_ANNUAL_397.amountCents,
+    allowsBump: true,
+    maxInstallments: SAAS_PLANS.SAAS_ANNUAL_397.maxInstallments,
+  },
+  SAAS_MONTHLY_49: {
+    baseAmountCents: SAAS_PLANS.SAAS_MONTHLY_49.amountCents,
+    allowsBump: true,
+    maxInstallments: SAAS_PLANS.SAAS_MONTHLY_49.maxInstallments,
+  },
+  BUMP: {
+    baseAmountCents: BUMP_PRICE_CENTS,
+    allowsBump: false,
+    maxInstallments: 1,
+  },
+  BUMP_ONLY: {
+    baseAmountCents: BUMP_PRICE_CENTS,
+    allowsBump: false,
+    maxInstallments: 1,
+  },
+} as const;
+
+export type CheckoutInstallmentProductKey =
+  keyof typeof CHECKOUT_INSTALLMENT_CATALOG;
 
 export interface CheckoutRouteDeps {
   createAbacatePay?: (env: Env) => AbacatePayClient;
@@ -332,6 +403,65 @@ export function createCheckoutRoutes(
   });
 
   // -------------------------------------------------------------------------
+  // GET /api/checkout/installments?product=<chave>&bump=0|1
+  // -------------------------------------------------------------------------
+  routes.get("/api/checkout/installments", (c) => {
+    const productParam = c.req.query("product")?.trim().toUpperCase() ?? "";
+    const bumpParam = c.req.query("bump")?.trim().toLowerCase();
+
+    const issues: string[] = [];
+    if (!productParam || !(productParam in CHECKOUT_INSTALLMENT_CATALOG)) {
+      issues.push(
+        `product deve ser um de: ${Object.keys(CHECKOUT_INSTALLMENT_CATALOG).join(", ")}`,
+      );
+    }
+
+    let includeBump = false;
+    if (bumpParam !== undefined && bumpParam !== "") {
+      if (bumpParam === "1" || bumpParam === "true") {
+        includeBump = true;
+      } else if (bumpParam === "0" || bumpParam === "false") {
+        includeBump = false;
+      } else {
+        issues.push("bump deve ser 0 ou 1");
+      }
+    }
+
+    if (issues.length > 0) {
+      return c.json({ code: "VALIDATION_ERROR", issues }, 400);
+    }
+
+    const productKey = productParam as CheckoutInstallmentProductKey;
+    const item = CHECKOUT_INSTALLMENT_CATALOG[productKey];
+    if (includeBump && !item.allowsBump) {
+      return c.json(
+        {
+          code: "VALIDATION_ERROR",
+          issues: [`product ${productKey} não aceita bump=1`],
+        },
+        400,
+      );
+    }
+
+    const baseAmountCents =
+      item.baseAmountCents + (includeBump ? BUMP_PRICE_CENTS : 0);
+    const monthlyRatePct = resolveCardInstallmentMonthlyRatePct(c.env);
+    const options = buildInstallmentTable(
+      baseAmountCents,
+      item.maxInstallments,
+      monthlyRatePct,
+    );
+
+    return c.json({
+      product: productKey,
+      bump: includeBump,
+      baseAmountCents,
+      maxInstallments: item.maxInstallments,
+      options,
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // POST /api/checkout/front
   // -------------------------------------------------------------------------
   routes.post("/api/checkout/front", async (c) => {
@@ -485,8 +615,25 @@ export function createCheckoutRoutes(
     }
 
     // Cálculo estritamente server-side (nunca confia em valor vindo do cliente)
-    const amountCents =
+    const baseAmountCents =
       FRONT_PRICE_CENTS + (includeBump ? BUMP_PRICE_CENTS : 0);
+    const monthlyRatePct = resolveCardInstallmentMonthlyRatePct(c.env);
+    const cardTotalCents =
+      validPaymentMethod === "CARD"
+        ? resolveCardChargeTotalCents(baseAmountCents, installments, monthlyRatePct)
+        : baseAmountCents;
+    if (cardTotalCents === null) {
+      return c.json(
+        {
+          code: "VALIDATION_ERROR",
+          issues: [
+            `installments: parcela mínima de R$ ${MIN_INSTALLMENT_CENTS / 100},00 por parcela`,
+          ],
+        },
+        400,
+      );
+    }
+    const amountCents = cardTotalCents;
     const orderKind = includeBump ? "FRONT_PLUS_BUMP" : "FRONT_LITE";
     const orderId = crypto.randomUUID();
     const trackingEventId = crypto.randomUUID();
@@ -594,7 +741,7 @@ export function createCheckoutRoutes(
         amountCents,
         token: cardSingleUseToken,
         installmentCount: installments,
-        passFeesToCustomer: installments > 1,
+        passFeesToCustomer: false,
         customer: {
           name: customerName,
           email: customerEmail,
@@ -979,6 +1126,27 @@ export function createCheckoutRoutes(
 
     const orderId = crypto.randomUUID();
     const trackingEventId = crypto.randomUUID();
+    const monthlyRatePct = resolveCardInstallmentMonthlyRatePct(c.env);
+    const resolvedChargeCents =
+      paymentMethod === "PIX"
+        ? planConfig.amountCents
+        : resolveCardChargeTotalCents(
+            planConfig.amountCents,
+            installments,
+            monthlyRatePct,
+          );
+    if (resolvedChargeCents === null) {
+      return c.json(
+        {
+          code: "VALIDATION_ERROR",
+          issues: [
+            `installments: parcela mínima de R$ ${MIN_INSTALLMENT_CENTS / 100},00 por parcela`,
+          ],
+        },
+        400,
+      );
+    }
+    const chargedAmountCents = resolvedChargeCents;
 
     await db.insert(orders).values({
       id: orderId,
@@ -990,7 +1158,7 @@ export function createCheckoutRoutes(
       providerChargeId: null,
       paymentMethod: paymentMethod === "PIX" ? "PIX" : "CARD",
       installments,
-      amountCents: planConfig.amountCents,
+      amountCents: chargedAmountCents,
       status: "PENDING",
       refundStatus: "NONE",
       refundedAt: null,
@@ -1058,10 +1226,10 @@ export function createCheckoutRoutes(
         encKey,
       );
       charge = await abacatePay.createCardCharge({
-        amountCents: planConfig.amountCents,
+        amountCents: chargedAmountCents,
         cardToken: plainCardToken,
         installmentCount: installments,
-        passFeesToCustomer: installments > 1,
+        passFeesToCustomer: false,
         customer: {
           name: authUser.name || authUser.email,
           email: authUser.email,
@@ -1076,10 +1244,10 @@ export function createCheckoutRoutes(
       });
     } else {
       charge = await abacatePay.createCardCharge({
-        amountCents: planConfig.amountCents,
+        amountCents: chargedAmountCents,
         token: cardSingleUseToken,
         installmentCount: installments,
-        passFeesToCustomer: installments > 1,
+        passFeesToCustomer: false,
         customer: {
           name: authUser.name || authUser.email,
           email: authUser.email,
@@ -1184,7 +1352,7 @@ export function createCheckoutRoutes(
           },
           customData: {
             currency: "BRL",
-            value: planConfig.amountCents / 100,
+            value: chargedAmountCents / 100,
             contentIds: [planConfig.contentId],
           },
         },
@@ -1203,7 +1371,7 @@ export function createCheckoutRoutes(
             claimKey: `order:${orderId}`,
             gclid,
             conversionTimeMs: nowMs,
-            conversionValue: planConfig.amountCents / 100,
+            conversionValue: chargedAmountCents / 100,
             orderId,
             userData: {
               email: authUser.email,
@@ -1590,7 +1758,11 @@ export function createCheckoutRoutes(
     if (customerTaxId.length !== 11 && customerTaxId.length !== 14) {
       issues.push("customer.taxId deve ser um CPF (11 dígitos) ou CNPJ (14 dígitos)");
     }
-    if (customerPhone.length < 10 || customerPhone.length > 13) {
+    // Telefone opcional (padrão do checkout: nome, CPF e e-mail); se enviado, precisa ser válido.
+    if (
+      customerPhone.length > 0 &&
+      (customerPhone.length < 10 || customerPhone.length > 13)
+    ) {
       issues.push("customer.phone inválido");
     }
 
@@ -1713,7 +1885,7 @@ export function createCheckoutRoutes(
         name: customerName,
         email: customerEmail,
         taxId: customerTaxId,
-        phone: customerPhone,
+        ...(customerPhone ? { phone: customerPhone } : {}),
         address: {
           zipcode,
           street,
@@ -1746,7 +1918,7 @@ export function createCheckoutRoutes(
       trackingEventId,
       customerName,
       customerEmail,
-      customerPhone,
+      customerPhone: customerPhone || null,
       utmSource,
       utmMedium,
       utmCampaign,
@@ -2070,9 +2242,26 @@ export function createCheckoutRoutes(
       });
     }
 
-    // Cálculo estritamente server-side
-    const amountCents =
+    // Cálculo estritamente server-side (juros embutidos Price no cartão para 2x..12x)
+    const baseAmountCents =
       planConfig.amountCents + (includeBump ? BUMP_PRICE_CENTS : 0);
+    const monthlyRatePct = resolveCardInstallmentMonthlyRatePct(c.env);
+    const cardTotalCents =
+      validPaymentMethod === "CARD"
+        ? resolveCardChargeTotalCents(baseAmountCents, installments, monthlyRatePct)
+        : baseAmountCents;
+    if (cardTotalCents === null) {
+      return c.json(
+        {
+          code: "VALIDATION_ERROR",
+          issues: [
+            `installments: parcela mínima de R$ ${MIN_INSTALLMENT_CENTS / 100},00 por parcela`,
+          ],
+        },
+        400,
+      );
+    }
+    const amountCents = cardTotalCents;
     const orderKind = includeBump
       ? planConfig.orderKindWithBump
       : planConfig.orderKind;
@@ -2221,7 +2410,7 @@ export function createCheckoutRoutes(
         amountCents,
         token: cardSingleUseToken,
         installmentCount: installments,
-        passFeesToCustomer: installments > 1,
+        passFeesToCustomer: false,
         customer: {
           name: customerName,
           email: customerEmail,

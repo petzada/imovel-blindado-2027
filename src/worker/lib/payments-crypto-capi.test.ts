@@ -103,6 +103,20 @@ describe("IB-009 — Crypto AES-GCM, AbacatePay XOR e Turnstile", () => {
     );
     expect(verified).toEqual({ ok: true });
     expect(fetchSpy).toHaveBeenCalledOnce();
+
+    // Chave secreta de TESTE da Cloudflare em produção = bypass disfarçado -> falha fechado
+    const testSecretProd = await verifyTurnstileToken(
+      "XXXX.DUMMY.TOKEN.XXXX",
+      "203.0.113.10",
+      "1x0000000000000000000000000000000AA",
+      { ENVIRONMENT: "production" },
+      fetchSpy
+    );
+    expect(testSecretProd).toEqual({
+      ok: false,
+      errorCodes: ["test-secret-in-production"],
+    });
+    expect(fetchSpy).toHaveBeenCalledOnce();
   });
 
   it("timingSafeEqual e hmacSha256Base64 validam corretamente", async () => {

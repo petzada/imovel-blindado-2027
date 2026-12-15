@@ -7,8 +7,11 @@ export function loadScript(src: string) {
     const script = document.createElement("script")
     script.src = src
     script.async = true
-    script.onload = () => resolve()
-    script.onerror = () => {
+    const timeout = window.setTimeout(fail, 20000)
+    script.onload = () => { clearTimeout(timeout); resolve() }
+    script.onerror = fail
+    function fail() {
+      clearTimeout(timeout)
       scripts.delete(src)
       script.remove()
       reject(new Error("Script indisponível"))

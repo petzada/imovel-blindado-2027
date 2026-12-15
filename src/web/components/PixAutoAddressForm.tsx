@@ -6,7 +6,7 @@ import { Input } from "./ui/input"
 
 const fields = {
   name: ["Nome completo", "name"], email: ["E-mail de acesso", "email"],
-  taxId: ["CPF", "off"], phone: ["Telefone com DDD", "tel-national"],
+  taxId: ["CPF", "off"],
   zipcode: ["CEP", "postal-code"], street: ["Logradouro", "address-line1"],
   number: ["Número", "off"], complement: ["Complemento (opcional)", "address-line2"],
   neighborhood: ["Bairro", "address-level3"], city: ["Cidade", "address-level2"], state: ["UF", "address-level1"],
@@ -33,20 +33,19 @@ function validate(key: Field, value: string) {
   if (key !== "complement" && !value.trim()) return "Preencha este campo."
   if (key === "taxId" && !validCpf(value)) return "Confira os dígitos do CPF."
   if (key === "zipcode" && digits(value).length !== 8) return "Informe os oito dígitos do CEP."
-  if (key === "phone" && (!/^[\d ()-]+$/.test(value) || !/^\d{10,11}$/.test(digits(value)))) return "Informe o DDD e o telefone com 10 ou 11 dígitos."
   if (key === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) return "Informe um e-mail válido."
   if (key === "state" && !/^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/.test(value)) return "Informe a sigla do estado."
 }
 
 const keys = Object.keys(fields) as Field[]
 const blank = { street: "", neighborhood: "", city: "", state: "" }
-type Props = { busy: boolean; onSubmit: (data: PixDetails) => void; children: ReactNode }
+type Props = { initial?: Partial<PixDetails["customer"]>; busy: boolean; onSubmit: (data: PixDetails) => void; children: ReactNode }
 
-export function PixAutoAddressForm({ busy, onSubmit, children }: Props) {
+export function PixAutoAddressForm({ initial, busy, onSubmit, children }: Props) {
   const me = useOutletContext<Me | null>()
   const id = useId()
-  const [values, set] = useState<Values>({ name: me?.user.name ?? "", email: me?.user.email ?? "",
-    taxId: "", phone: "", zipcode: "", number: "", complement: "", ...blank })
+  const [values, set] = useState<Values>({ name: initial?.name ?? me?.user.name ?? "", email: initial?.email ?? me?.user.email ?? "",
+    taxId: initial?.taxId ?? "", zipcode: "", number: "", complement: "", ...blank })
   const [touched, touch] = useState<Partial<Record<Field, boolean>>>({})
   const [lookup, message] = useState("")
   const edited = useRef(new Set<Field>())
@@ -96,9 +95,9 @@ export function PixAutoAddressForm({ busy, onSubmit, children }: Props) {
       document.getElementById(id + invalid)?.focus()
       return
     }
-    const { name, email, taxId, phone, street, number, complement, neighborhood, city, state } = values
+    const { name, email, taxId, street, number, complement, neighborhood, city, state } = values
     onSubmit({
-      customer: { name: name.trim(), email: email.trim(), taxId: digits(taxId), phone: digits(phone) },
+      customer: { name: name.trim(), email: email.trim(), taxId: digits(taxId) },
       address: { zipcode: cep, street: street.trim(), number: number.trim(), complement: complement.trim() || undefined,
         neighborhood: neighborhood.trim(), city: city.trim(), state },
     })
@@ -113,7 +112,7 @@ export function PixAutoAddressForm({ busy, onSubmit, children }: Props) {
         return <div key={key} className="min-w-0">
           <label htmlFor={fieldId}>{label}</label>
           <Input id={fieldId} name={key} autoComplete={autoComplete} required={key !== "complement"}
-            type={key === "phone" ? "tel" : key === "email" ? "email" : "text"}
+            type={key === "email" ? "email" : "text"}
             inputMode={key === "taxId" || key === "zipcode" ? "numeric" : undefined}
             value={values[key]} onChange={e => update(key, e.target.value)} onBlur={() => touch(old => ({ ...old, [key]: true }))}
             aria-invalid={!!error} aria-describedby={[error && fieldId + "-error", key === "zipcode" && id + "lookup"].filter(Boolean).join(" ") || undefined} />

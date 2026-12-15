@@ -10,6 +10,7 @@ import type {
 import {
   clampFraction,
   clampNonNegative,
+  formatBrlText,
   roundCurrency,
   roundRate,
 } from "../utils/rounding.js";
@@ -411,7 +412,7 @@ export function comparePfVsHolding(
   ) {
     verdict = "OPEN_HOLDING";
     verdictHeadline = "Holding Patrimonial tende a ser vantajosa neste cenário";
-    verdictExplanation = `Economia estimada de R$ ${year2027.annualSavingsWithHolding.toFixed(2)}/ano em 2027 e saldo líquido acumulado de R$ ${totalNetSavings2027To2033.toFixed(2)} em 2027–2033 já descontando custos de transição.`;
+    verdictExplanation = `Economia estimada de ${formatBrlText(year2027.annualSavingsWithHolding)}/ano em 2027 e saldo líquido acumulado de ${formatBrlText(totalNetSavings2027To2033)} em 2027–2033 já descontando custos de transição.`;
   } else if (
     totalNetSavings2027To2033 > 0 &&
     year2027.annualSavingsWithHolding <= 0 &&

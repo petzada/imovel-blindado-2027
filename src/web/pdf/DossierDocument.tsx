@@ -1,3 +1,4 @@
+import { formatMonth } from "@/lib/format"
 import type { ReactNode } from "react"
 import { Document, Page, StyleSheet, Text, View, pdf } from "@react-pdf/renderer"
 import { IVA_2033_TARGET_RATES } from "@tax-engine/index"
@@ -68,7 +69,7 @@ function Dossier({ data: d }: { data: DossierData }) {
       <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 26 }}>{money(d.annual)}</Text>
       <Text style={styles.note}>A simulação repete os valores mensais de 2026 em 2027 e considera a fração cadastrada em cada imóvel, incluindo a limpeza nas locações de temporada.</Text>
       <Text style={styles.heading}>Correção pelo IPCA   /   BCB · SGS 433</Text>
-      <Row cells={["Mês de referência", d.referenceMonth]} />
+      <Row cells={["Mês de referência", formatMonth(d.referenceMonth)]} />
       <Row cells={["Fator acumulado", String(d.factor).replace(".", ",")]} />
       <Row cells={["Teto anual corrigido", money(trigger.thresholdRevenueAnnual)]} />
       <Row cells={["Limite adicional de 120%", money(trigger.surgeThresholdRevenueAnnual)]} />

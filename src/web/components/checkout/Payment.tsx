@@ -1,7 +1,9 @@
+import { Installments } from "./Installments"
+import { formatBRL } from "@/lib/format"
+import { ContactFields, type Contact } from "./ContactFields"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CardForm, type Tokenize } from "@/components/upgrade/CardForm"
 import { PixPayment } from "@/components/upgrade/PixPayment"
@@ -16,35 +18,24 @@ import { devToken } from "@/lib/turnstile"
 
 const PixAutoCheckout = lazy(() => import("../PixAutoCheckout").then(module => ({ default: module.PixAutoCheckout })))
 
-type Contact = { name?: string; email?: string }
 type QuizSession = { quizSessionId?: string; answers?: Contact }
-
-function ContactFields({ quiz }: { quiz?: Contact }) {
-  const { state } = useLocation()
-  const [contact, setContact] = useState<Contact>(() => ({ name: state?.name, email: state?.email }))
-  useEffect(() => {
-    if (quiz) setContact(previous => ({ name: previous.name ?? quiz.name, email: previous.email ?? quiz.email }))
-  }, [quiz])
-  return <div className="grid gap-3 sm:grid-cols-2">
-    <label htmlFor="name">Nome completo<Input id="name" name="name" required pattern=".*\S.*" autoComplete="name"
-      value={contact.name ?? ""} onChange={e => setContact({ ...contact, name: e.target.value })} /></label>
-    <label htmlFor="email">E-mail de acesso<Input id="email" name="email" required type="email" autoComplete="email"
-      value={contact.email ?? ""} onChange={e => setContact({ ...contact, email: e.target.value })} /></label>
-  </div>
-}
 
 type Props = { children?: ReactNode; plan?: Plan; bump?: boolean; decline?: { url: string; text: string } }
 
 export function Payment({ children, plan, bump = false, decline }: Props) {
   const navigate = useNavigate()
+  const { state } = useLocation()
   const front = !plan
   const saas = !!plan && plan in saasPlans
   const monthly = plan === "SAAS_MONTHLY_49"
   const guest = front || saas
   const saved = !guest && read("ib:method") === "CARD"
   const [method, setMethod] = useState<Method>(monthly ? "NEW_CARD" : saved ? "SAVED_CARD" : "PIX")
+  const [payer, setPayer] = useState<Contact>()
   const [automatic, setAutomatic] = useState(false)
   const [installments, setInstallments] = useState(1)
+  // Total da parcela escolhida (juros embutidos), calculado pelo servidor; o cartão é tokenizado com ele.
+  const [cardTotal, setCardTotal] = useState<number>()
   const [tokenize, setTokenize] = useState<Tokenize | null>(null)
   const ready = useCallback((fn: Tokenize | null) => setTokenize(() => fn), [])
   const [verification, setVerification] = useState(devToken)
@@ -52,7 +43,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
   const [error, setError] = useState("")
-  useEffect(() => { setInstallments(1); setError("") }, [plan])
+  useEffect(() => { setInstallments(1); setCardTotal(undefined); setError("") }, [plan, bump])
   const pixKey = "ib:pix:" + (saas ? plan : front ? "front" : plan === "PRO_ANNUAL_297" ? "annual" : "downsell")
   const [pix, setPix] = useState<(Pix & { scope: string; price: number; plan?: Plan }) | undefined>(() => {
     try {
@@ -67,7 +58,6 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   const [quiz, setQuiz] = useState<Contact>()
   useEffect(() => {
     startPixel()
-    if (!front) return
     const controller = new AbortController()
     // A sessão do quiz é opcional: fetch direto para que um 401/404 não redirecione ao login.
     fetch("/api/quiz/session", { signal: controller.signal, credentials: "include" })
@@ -76,6 +66,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
       .then(data => {
         if (controller.signal.aborted) return
         if (data?.answers) setQuiz(data.answers)
+        if (!front) return
         // Doc 06 §1: eventID ic_{quizSessionId}; sem quiz, um ID estável por aba.
         const id = data?.quizSessionId ? "ic_" + data.quizSessionId : "ic_" + attemptKey("ib:open")
         trackPayment("InitiateCheckout", frontTotal(false), id)
@@ -86,16 +77,20 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   function complete(order: OrderStatus) {
     const path = saas && order.status === "PAID" ? (order.autoLogin ? "/app" : "/verifique-email") : destination(order, front)
     if (!path) return
-    const value = pix?.price ?? price
+    const value = pix?.price ?? (paymentMethod === "PIX" ? price : (cardTotal ?? price * 100) / 100)
     if (saas) saasPurchase(value, plan, order.trackingEventId ?? pix?.trackingEventId, order.orderId ?? pix?.orderId)
     else trackPayment("Purchase", value, order.trackingEventId ?? pix?.trackingEventId, [contentId(pix?.plan ?? plan, value)])
     save(pix?.scope ?? scope, "")
     save(pixKey, "")
+    if (saas) {
+      save("ib:express-email", "")
+      save("ib:express-result", "")
+    }
     if (front) {
       save("ib:open", "")
       save("ib:method", paymentMethod)
     }
-    navigate(path, { replace: true })
+    navigate(path, { replace: true, state: path === "/oferta-pro" ? state : undefined })
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -109,7 +104,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
     let submitted = false
     try {
       const cardSingleUseToken = method === "NEW_CARD" ? await tokenize!() : undefined
-      const customer = guest ? { name: field("name"), email: field("email"), phone: field("cellphone"), taxId: field("taxId") } : undefined
+      const customer = { name: field("name"), email: field("email"), taxId: field("taxId")?.replace(/\D/g, "") }
       submitted = true
       const result = await api<Pix | OrderStatus>(saas ? "/api/checkout/saas" : front ? "/api/checkout/front" : "/api/checkout/oto", {
         method: "POST", headers: { "Idempotency-Key": attemptKey(scope) },
@@ -147,24 +142,31 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
 
   const summaryPlan = pix?.plan ?? plan
   const summary = <p role="status" className="flex flex-wrap items-baseline justify-between gap-2 border-t pt-3">
-    <strong>{summaryPlan ? "Pro " + plans[summaryPlan].label : "Total"}</strong>
-    <strong className="text-2xl text-primary">R$ {pix?.price ?? price}{summaryPlan && (!saas || (pix?.price ?? price) === plans[summaryPlan].price) && "/" + plans[summaryPlan].period}</strong>
+    <strong>{summaryPlan ? "Pro " + plans[summaryPlan].label : installments > 1 ? "Preço à vista" : "Total"}</strong>
+    <strong className="text-2xl text-primary">{formatBRL(pix?.price ?? price)}{summaryPlan && (!saas || (pix?.price ?? price) === plans[summaryPlan].price) && "/" + plans[summaryPlan].period}</strong>
   </p>
   if (pix) return <section className="grid min-w-0 gap-4">{summary}
     <PixPayment pix={pix} paid={complete} reset={() => { save(pix.scope, ""); save(pixKey, ""); setPix(undefined) }} />
   </section>
 
   if (automatic && plan) return <Suspense fallback={<p role="status">Carregando Pix Automático…</p>}>
-    <PixAutoCheckout plan={plan} busy={busy} setBusy={setBusy} back={() => setAutomatic(false)} />
+    <PixAutoCheckout initial={payer} plan={plan} busy={busy} setBusy={setBusy} back={() => setAutomatic(false)} />
   </Suspense>
 
+  const installmentPicker = max > 1 && <Installments key={price} product={plan ?? "FRONT"} bump={bump}
+    max={max} value={installments} onChange={setInstallments} onTotal={setCardTotal} />
   return <form className="grid min-w-0 gap-4" onSubmit={submit}>
     <fieldset disabled={busy} className="grid min-w-0 gap-4">
       {children}
       {summary}
-      {guest && <ContactFields quiz={quiz} />}
+      <ContactFields quiz={quiz} initial={payer ?? { name: state?.name, email: state?.email ?? (saas ? read("ib:express-email") : undefined) }} />
       {saas && bump && <p>O kit é cobrado só uma vez. Desmarque o kit para usar Pix Automático.</p>}
-      {plan && <Button disabled={saas && bump} variant="outline" onClick={() => { setVerification(""); setAutomatic(true) }}>
+      {plan && <Button disabled={saas && bump} variant="outline" onClick={event => {
+        const fields = new FormData(event.currentTarget.form!)
+        setPayer({ name: String(fields.get("name")), email: String(fields.get("email")), taxId: String(fields.get("taxId")) })
+        setVerification("")
+        setAutomatic(true)
+      }}>
         Pix Automático (renova sozinho)
       </Button>}
       <Tabs value={method} onValueChange={value => { setMethod(value as Method); setInstallments(1); setError("") }}>
@@ -174,26 +176,20 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
           <TabsTrigger value="NEW_CARD">{monthly ? "Cartão" : guest ? "Cartão (até 12x)" : "Cartão novo"}</TabsTrigger>
         </TabsList>
         <TabsContent value="PIX">Pague à vista pelo QR Code ou Pix Copia e Cola.{plan && " Pix avulso, sem renovação automática."}</TabsContent>
-        {saved && <TabsContent value="SAVED_CARD">Use o mesmo cartão da compra do Lite com 1 clique.</TabsContent>}
-        <TabsContent value="NEW_CARD"><CardForm amount={price * 100} ready={ready} contactProvided={guest} /></TabsContent>
+        {saved && <TabsContent value="SAVED_CARD" className="grid gap-3">Use o mesmo cartão da compra do Lite com 1 clique.{method === "SAVED_CARD" && installmentPicker}</TabsContent>}
+        <TabsContent value="NEW_CARD" className="grid gap-3">{method === "NEW_CARD" && installmentPicker}
+          <CardForm amount={cardTotal ?? price * 100} ready={ready} /></TabsContent>
       </Tabs>
-      {method !== "PIX" && max > 1 && <label>Parcelas no cartão
-        <select className="mt-1 block min-h-11 w-full rounded-control border border-input px-3"
-          value={installments} onChange={e => setInstallments(Number(e.target.value))}>
-          {Array.from({ length: max }, (_, i) => <option key={i} value={i + 1}>{i ? (i + 1) + "x com acréscimo" : "1x à vista"}</option>)}
-        </select>
-      </label>}
-      {installments > 1 && <p role="status">As taxas de parcelamento serão somadas ao valor indicado.</p>}
-      {plan && method !== "PIX" && <p>Renovação automática de R$ {plans[plan].price} a cada {plans[plan].period}. Cancele quando quiser em Minha conta.</p>}
+      {plan && method !== "PIX" && <p>Renovação automática de {formatBRL(plans[plan].price)} a cada {plans[plan].period}. Cancele quando quiser em Minha conta.</p>}
     </fieldset>
     <Verification key={attempt} onToken={setVerification} />
     {error && <p role="alert" className="text-danger">{error}</p>}
     <Button type="submit" size="lg" variant={front ? "default" : "pro"} loading={busy}
       disabled={!verification || (method === "NEW_CARD" && !tokenize)}>
       <span aria-live="polite">{busy ? "Processando…" : !verification ? "Aguardando verificação…"
-        : plan === "PRO_ANNUAL_297" ? "SIM! ATUALIZAR PARA O PLANO PRO POR R$ 297/ANO (COM R$ 100 DE DESCONTO)"
-        : (method === "PIX" ? "Gerar Pix" : method === "SAVED_CARD" ? "Assinar com 1 clique" : "Pagar com cartão") + " · R$ " + price}</span>
+        : (method === "PIX" ? "Gerar Pix" : method === "SAVED_CARD" ? "Assinar" : "Pagar com cartão") +
+          (installments > 1 ? " em " + installments + "x" : " · " + formatBRL(price))}</span>
     </Button>
-    {decline && <Button variant="link" disabled={busy} onClick={() => navigate(decline.url, { replace: true })}>{decline.text}</Button>}
+    {decline && <Button variant="link" disabled={busy} onClick={() => navigate(decline.url, { replace: true, state: decline.url === "/oferta-especial" ? state : undefined })}>{decline.text}</Button>}
   </form>
 }

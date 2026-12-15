@@ -1,13 +1,13 @@
 import { loadScript } from "./upgrade/script"
 
 interface Turnstile {
-  ready: (callback: () => void) => void
   render: (node: HTMLElement, options: Record<string, unknown>) => string
   remove: (id: string) => void
 }
 declare global { interface Window { turnstile?: Turnstile } }
 
-const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY
+const local = typeof location !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim() || (local ? "1x00000000000000000000AA" : "")
 export const devToken = import.meta.env.DEV && !sitekey ? "dummy-turnstile-token" : ""
 
 export async function mountVerification(node: HTMLElement, signal: AbortSignal,
@@ -17,13 +17,13 @@ export async function mountVerification(node: HTMLElement, signal: AbortSignal,
   if (!window.turnstile) await loadScript("https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit")
   const widget = window.turnstile
   if (!widget) throw new Error("Turnstile indisponível")
-  await new Promise<void>(resolve => widget.ready(resolve))
   if (signal.aborted) return
   const id = widget.render(node, {
-    sitekey, size: "flexible", language: "pt-BR",
+    sitekey, size: node.clientWidth && node.clientWidth < 300 ? "compact" : "flexible", language: "pt-BR",
     callback: (token: string) => { if (!signal.aborted) onToken(token) },
     "expired-callback": () => { if (!signal.aborted) onToken("") },
-    "error-callback": fail,
+    "error-callback": () => { if (!signal.aborted) fail(); return true },
+    "timeout-callback": () => { if (!signal.aborted) fail() },
   })
   signal.addEventListener("abort", () => widget.remove(id), { once: true })
 }

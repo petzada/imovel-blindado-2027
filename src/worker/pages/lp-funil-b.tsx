@@ -1,4 +1,5 @@
 /** @jsxRuntime automatic @jsxImportSource hono/jsx */
+import { formatBRL } from "../../web/lib/format"
 import { Hono } from "hono"
 import { raw } from "hono/html"
 import { setCookie } from "hono/cookie"
@@ -12,10 +13,9 @@ const faq = [
   ["Preciso cadastrar cada imóvel?", "Na calculadora gratuita, basta informar a receita total, a quantidade e o tipo de locação. No Pro, você pode detalhar cada imóvel e comparar PF e holding."],
   ["Como interpretar o semáforo?", "Ele indica o enquadramento estimado para IBS e CBS pelo art. 251. Mesmo fora do gatilho, pode haver imposto de renda."],
   ["Quais pagamentos renovam automaticamente?", "Cartão e Pix Automático renovam a assinatura até o cancelamento em Minha conta. O Pix anual à vista vale por um ano e tem renovação manual."],
-  ["O kit faz parte da assinatura?", "O Kit Carnê-Leão e cláusulas para contratos acima de 90 dias é opcional. Custa R$ 47 uma única vez no cartão ou Pix à vista."],
+  ["O kit faz parte da assinatura?", "O Kit Carnê-Leão e cláusulas para contratos acima de 90 dias é opcional. Custa R$ 47,00 uma única vez no cartão ou Pix à vista."],
 ] as const
 const example = simulateExpress({ propertyCount: 4, rentalType: "SHORT_STAY", monthlyRevenueCents: 2400000 })
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })
 
 function tracking(pixel: string, tag: string) {
   return `
@@ -128,21 +128,21 @@ export function createLpFunilBRoutes(): Hono<AppBindings> {
           </div>
         </section>
         <section><small>EXEMPLO DO SIMULADOR</small><h2>Quatro imóveis de temporada no mesmo CPF</h2>
-          <p>Receita bruta de R$ 24.000 por mês, dividida igualmente. Sem outras rendas, despesas ou créditos. Cenário-base com IPCA de referência de dezembro de 2026.</p>
+          <p>Receita bruta de R$ 24.000,00 por mês, dividida igualmente. Sem outras rendas, despesas ou créditos. Cenário-base com IPCA de referência de dezembro de 2026.</p>
           <div class="scroll"><table><caption>Carga estimada da pessoa física</caption>
             <thead><tr><th scope="col">Ano</th><th scope="col">Por mês</th><th scope="col">Por ano</th></tr></thead>
             <tbody>{[example.year2027, example.year2033].map(({ year, pf }) =>
-              <tr><th scope="row">{year}</th><td>{money.format(pf.totalCostMonthly)}</td><td>{money.format(pf.totalCostAnnual)}</td></tr>)}</tbody>
+              <tr><th scope="row">{year}</th><td>{formatBRL(pf.totalCostMonthly)}</td><td>{formatBRL(pf.totalCostAnnual)}</td></tr>)}</tbody>
           </table></div><a href={script ? "#calculadora" : "#planos"}>{script ? "Simular minha carteira" : "Ver planos Pro"}</a>
         </section>
         <section id="planos"><h2>Escolha seu plano Pro</h2>
           <div class="plans">
-            <article class="panel recommended"><small>ANUAL · ECONOMIZE R$ 191 EM 12 MESES</small>
-              <h3>R$ 397/ano</h3><p>Cartão em até 12x com acréscimo, Pix anual à vista ou Pix Automático.</p>
+            <article class="panel recommended"><small>ANUAL · ECONOMIZE R$ 191,00 EM 12 MESES</small>
+              <h3>R$ 397,00/ano</h3><p>Cartão em até 12x, Pix anual à vista ou Pix Automático.</p>
               <a class="cta" href="/saas/checkout?plan=annual">Escolher anual</a></article>
-            <article class="panel"><small>MENSAL</small><h3>R$ 49/mês</h3><p>Cartão recorrente ou Pix Automático. Cancele em Minha conta.</p>
+            <article class="panel"><small>MENSAL</small><h3>R$ 49,00/mês</h3><p>Cartão recorrente ou Pix Automático. Cancele em Minha conta.</p>
               <a class="cta secondary" href="/saas/checkout?plan=monthly">Escolher mensal</a></article>
-          </div><p>Opcional por R$ 47 em pagamento único no cartão ou Pix à vista. Inclui o Kit Carnê-Leão e cláusulas para contratos acima de 90 dias.</p>
+          </div><p>Opcional por R$ 47,00 em pagamento único no cartão ou Pix à vista. Inclui o Kit Carnê-Leão e cláusulas para contratos acima de 90 dias.</p>
         </section>
         <section><h2>Perguntas frequentes</h2>{faq.map(([q, a]) => <details><summary>{q}</summary><p>{a}</p></details>)}</section>
       </main>

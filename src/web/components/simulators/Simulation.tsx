@@ -1,3 +1,4 @@
+import { formatMonth } from "@/lib/format"
 import { useId, useState, type ComponentType, type ReactNode } from "react"
 import { Link } from "react-router-dom"
 import type { PropertyInput } from "@tax-engine/index"
@@ -60,7 +61,7 @@ function PortfolioInputs({ simulator: Calculator, shortOnly, pro }: Pick<Screen,
   return <>
     <Calculator portfolio={all} ipca={ipca.data} properties={properties} ipcaFactor={ipca.data.cumulativeFactor} pro={pro}
       taxpayer={!!shortOnly && simulatePortfolio(all, ipca.data.cumulativeFactor).trigger.isPfTaxpayerIbsCbs} />
-    <p className="text-sm text-muted-foreground">Simulação com valores mensais constantes · IPCA até {ipca.data.referenceMonth} (BCB, SGS 433).</p>
+    <p className="text-sm text-muted-foreground">Simulação com valores mensais constantes · IPCA até {formatMonth(ipca.data.referenceMonth)} (BCB, SGS 433).</p>
   </>
 }
 

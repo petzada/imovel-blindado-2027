@@ -3,7 +3,7 @@ import type { allPlans } from "./billing"
 import { attribution } from "@/lib/quiz"
 
 export interface PixDetails {
-  customer: { name: string; email: string; taxId: string; phone: string }
+  customer: { name: string; email: string; taxId: string; phone?: string }
   address: { zipcode: string; street: string; number: string; complement?: string; neighborhood: string; city: string; state: string }
 }
 

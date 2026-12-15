@@ -1,6 +1,6 @@
 import { loadScript } from "./upgrade/script"
 
-interface Customer { name: string; email: string; taxId: string; cellphone: string }
+interface Customer { name: string; email: string; taxId: string }
 interface Card {
   mount: (element: HTMLElement) => Promise<void>
   tokenize: (customer: Customer) => Promise<{ token: string }>

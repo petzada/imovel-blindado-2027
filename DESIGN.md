@@ -61,3 +61,8 @@ Mantenha visíveis o diagnóstico Lite e a comparação básica de 2027. Use Pro
 Exiba LegalDisclaimer completo na página de oferta, no rodapé do app e na primeira página do PDF. Reutilize o texto exportado `legalDisclaimer` em outros renderizadores. A variante compact conserva todo o texto do Doc 00 §4 e reduz o espaço ocupado. Mantenha o aviso legível e aberto.
 
 Escreva em português do Brasil, com frases diretas e verbos concretos. Prefira “Simular 2027”, “Comparar cenários” e “Leve a estimativa ao seu contador”. Identifique projeções, período e fonte. Evite prometer economia, isenção ou dispensa de orientação profissional.
+
+## Decisions log
+
+- 14/12/2026 · O quiz mostra o alerta após cinco perguntas. A prévia usa marcadores borrados sem valores reais. O e-mail libera a comparação e a projeção anual.
+- 14/12/2026 · O checkout começa pela economia estimada, separa o kit opcional do produto principal e mostra o total a prazo junto da seleção de parcelas. A tabela de preços vem do servidor.

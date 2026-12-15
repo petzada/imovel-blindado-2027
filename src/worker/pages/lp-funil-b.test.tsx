@@ -15,7 +15,7 @@ it("renderiza o comparativo, ofertas e FAQ sem JavaScript e persiste o clique po
   expect(res.status).toBe(200)
   expect(res.headers.get("set-cookie")).toMatch(/_gclid=click-123;.*Max-Age=7776000/i)
   const html = await res.text()
-  for (const part of ["R$ 397/ano", "R$ 49/mês", "R$ 47", 'id="express-calculator"', 'id="calculadora"',
+  for (const part of ["R$ 397,00/ano", "R$ 49,00/mês", "R$ 47,00", 'id="express-calculator"', 'id="calculadora"',
     'href="' + url + '"', "/assets/express-abc123.js", "fbq('init','12345')", "gtag('config','AW-987')",
     "2027", "2033", "/saas/checkout?plan=monthly", "/saas/checkout?plan=annual"]) expect(html).toContain(part)
   const schemas = [...html.matchAll(/<script type="application\/ld\+json">(.+?)<\/script>/g)].map(m => JSON.parse(m[1]!))

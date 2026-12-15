@@ -25,6 +25,8 @@ export interface Env {
   ABACATE_WEBHOOK_SECRET?: string;
   ABACATE_WEBHOOK_PUBLIC_KEY?: string;
   ENCRYPTION_KEY?: string;
+  /** Taxa mensal (% ao mês) para parcelamento 2x..12x no cartão (tabela Price; default 2.99). */
+  CARD_INSTALLMENT_MONTHLY_RATE_PCT?: string;
   META_PIXEL_ID?: string;
   META_CAPI_TOKEN?: string;
   ADMIN_API_SECRET?: string;

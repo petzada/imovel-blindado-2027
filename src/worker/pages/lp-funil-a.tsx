@@ -87,7 +87,7 @@ export function renderLpFunilA({
     { "@context": "https://schema.org", "@type": "FAQPage",
       mainEntity: faq.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) },
   ]
-  const cta = <a href="/quiz">LIBERAR MEU ACESSO VITALÍCIO POR R$ 97</a>
+  const cta = <a href="/quiz">LIBERAR MEU ACESSO VITALÍCIO POR R$ 97,00</a>
   const page = <html lang="pt-BR">
     <head>
       <meta charset="utf-8" />
@@ -113,7 +113,7 @@ export function renderLpFunilA({
       <main>
         <div class="hero"><section class="split">
           <div><div class="tag">REFORMA TRIBUTÁRIA 2027 • SHORT-STAY, AIRBNB & LOCADORES PF</div>
-            <h1>A partir de 1º de janeiro de 2027, o Airbnb paga o DOBRO de CBS/IBS do aluguel comum — e abrir uma Holding no susto pode fazer você perder mais de R$ 100 mil.</h1>
+            <h1>A partir de 1º de janeiro de 2027, o Airbnb paga o DOBRO de CBS/IBS do aluguel comum — e abrir uma Holding no susto pode fazer você perder mais de R$ 100.000,00.</h1>
           </div>
           <div><p>Acesse agora o Guia Interativo ImóvelBlindado 2027 + Web App Simulador (Licença Lite Vitalícia) e descubra em 10 minutos, com matemática exata da LC 214/2025 e da Lei 15.270/2025, qual o seu imposto real em 2027 e como blindar sua margem antes da virada.</p>
             {cta}<small>(Acesso imediato no navegador • Sem Excel quebrado • Garantia de 7 dias)</small>
@@ -122,15 +122,15 @@ export function renderLpFunilA({
         <section>
           <h2>Os 4 Choques que Ninguém Explicou para Quem Aluga por Temporada</h2>
           <ol>
-          <li><strong>Regra dos 90 dias (Art. 253):</strong> locações por temporada de até 90 dias ininterruptos usam 60% da alíquota padrão (<strong>6,30%</strong> em 2027 → <strong>~16,5%</strong> em 2033) e <strong>perdem o Redutor Social</strong> de ~R$ 653/mês por imóvel.</li>
-          <li><strong>O Duplo Golpe da Taxa de Limpeza:</strong> tudo o que o hóspede paga (diária + limpeza) soma para estourar o gatilho PF (<strong>4+ imóveis e &gt; R$ 240 mil + IPCA ≈ R$ 261k</strong>) e entra no Carnê-Leão — mas a diarista avulsa <strong>não deduz</strong> no Carnê-Leão PF.</li>
-          <li><strong>A Falsa Promessa da Holding Patrimonial:</strong> na PJ você paga CBS/IBS <strong>desde o 1º imóvel</strong> (mesmo tendo só 2 ou 3!), paga ITBI na integralização (Tema 796 STF) e agora entra na <strong>Lei 15.270/2025</strong> (10% de IRRF se sacar &gt; R$ 50k/mês + IRPFM acima de R$ 600k/ano). Quem tem 3 studios na PF pode <strong>perder dinheiro</strong> abrindo Holding!</li>
-          <li><strong>O Gatilho Oculto dos +20% (Art. 251 §2º):</strong> mesmo sem ter estourado em 2026, se você passar de ~R$ 313 mil com 4+ imóveis <strong>durante 2027</strong>, vira contribuinte imediatamente no próprio ano (com CNPJ Técnico + NFS-e Nacional).</li>
+          <li><strong>Regra dos 90 dias (Art. 253):</strong> locações por temporada de até 90 dias ininterruptos usam 60% da alíquota padrão (<strong>6,30%</strong> em 2027 → <strong>~16,50%</strong> em 2033) e <strong>perdem o Redutor Social</strong> de ~R$ 653,00/mês por imóvel.</li>
+          <li><strong>O Duplo Golpe da Taxa de Limpeza:</strong> tudo o que o hóspede paga (diária + limpeza) soma para estourar o gatilho PF (<strong>4+ imóveis e &gt; R$ 240.000,00 + IPCA ≈ R$ 261.000,00</strong>) e entra no Carnê-Leão — mas a diarista avulsa <strong>não deduz</strong> no Carnê-Leão PF.</li>
+          <li><strong>A Falsa Promessa da Holding Patrimonial:</strong> na PJ você paga CBS/IBS <strong>desde o 1º imóvel</strong> (mesmo tendo só 2 ou 3!), paga ITBI na integralização (Tema 796 STF) e agora entra na <strong>Lei 15.270/2025</strong> (10% de IRRF se sacar &gt; R$ 50.000,00/mês + IRPFM acima de R$ 600.000,00/ano). Quem tem 3 studios na PF pode <strong>perder dinheiro</strong> abrindo Holding!</li>
+          <li><strong>O Gatilho Oculto dos +20% (Art. 251 §2º):</strong> mesmo sem ter estourado em 2026, se você passar de ~R$ 313.000,00 com 4+ imóveis <strong>durante 2027</strong>, vira contribuinte imediatamente no próprio ano (com CNPJ Técnico + NFS-e Nacional).</li>
           </ol>
         </section>
         <section class="split">
           <div class="offer">
-            <h2>O Que Você Recebe Hoje por R$ 97 (Pagamento Único, Acesso Vitalício)</h2>
+            <h2>O Que Você Recebe Hoje por R$ 97,00 (Pagamento Único, Acesso Vitalício)</h2>
             <ul>
           <li><strong>Web App ImóvelBlindado Lite (Vitalício — sem Excel/planilha):</strong> cadastre até <strong>4 imóveis</strong>, rode o diagnóstico completo do gatilho PF 2027, simule <strong>PF × Holding 2027 básico</strong> e teste o <strong>Simulador 90d vs. 91d</strong> (veja o impacto de migrar 1 unidade para média duração).</li>
           <li><strong>Guia Interativo em 6 Módulos Diretos (MDX com Tabelas, Exemplos Reais + Vídeo-Tour Guiado + Atualizações em Vídeo Inclusas):</strong> sem enrolação jurídica — tudo sobre Regra dos 90 dias, Taxa de Limpeza, Carnê-Leão, Holding pós-Lei 15.270, CNPJ Técnico e CIB.</li>
@@ -140,7 +140,7 @@ export function renderLpFunilA({
           </div>
           <aside>
             <p class="tag">Opcional no checkout</p>
-            <h2>SIM! Quero adicionar o Kit Blindagem Carnê-Leão Airbnb + Cláusulas de Contrato &gt; 90 Dias por apenas + R$ 47 (de R$ 147)</h2>
+            <h2>SIM! Quero adicionar o Kit Blindagem Carnê-Leão Airbnb + Cláusulas de Contrato &gt; 90 Dias por apenas + R$ 47,00 (de R$ 147,00)</h2>
             <ul>
           <li><strong>Checklist Verde/Amarelo/Vermelho de Deduções no Carnê-Leão (DARF 0190):</strong> saiba exatamente quais comprovantes guardar (IPTU, condomínio, comissão Airbnb, contas) e o que nunca lançar para evitar malha fina.</li>
           <li><strong>Guia Visual do Extrato Airbnb/Booking:</strong> como separar diária, limpeza e comissão em 5 minutos.</li>

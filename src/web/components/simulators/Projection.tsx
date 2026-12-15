@@ -3,7 +3,6 @@ import type { HoldingYearlyProjection } from "@tax-engine/index"
 import { formatBRL } from "@/lib/utils"
 import { Comparison } from "./Simulation"
 
-const compact = new Intl.NumberFormat("pt-BR", { notation: "compact" })
 export default function Projection({ projections }: { projections: HoldingYearlyProjection[] }) {
   const data = projections.map(({ year, pf, holding }) => ({ year, PF: pf.totalCostAnnual, Holding: holding.totalCostAnnual }))
   const last = data[data.length - 1]!
@@ -13,7 +12,7 @@ export default function Projection({ projections }: { projections: HoldingYearly
       <LineChart data={data} margin={{ top: 16, right: 20 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="year" fontSize={12} />
-        <YAxis tickFormatter={v => compact.format(v)} fontSize={12} />
+        <YAxis width={116} tickFormatter={formatBRL} fontSize={12} />
         <Tooltip formatter={v => formatBRL(Number(v))} />
         <Line dataKey="PF" stroke="var(--color-primary)" strokeWidth={3} isAnimationActive={false} />
         <Line dataKey="Holding" stroke="var(--color-accent)" strokeDasharray="6 4" strokeWidth={3} isAnimationActive={false} />

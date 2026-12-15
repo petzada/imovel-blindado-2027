@@ -1,8 +1,19 @@
 import { resolveAuthSecret } from "../auth";
 import type { Env } from "../env";
 import { hmacSha256Base64, timingSafeEqual } from "./crypto";
+import {
+  formatBRL,
+  formatBrl,
+  formatBRLFromCents,
+  formatDecimalPtBr,
+  formatPercentFromRate,
+  formatPercentPoints,
+} from "./format";
+
+export { formatBRL, formatBrl, formatBRLFromCents };
 
 export const UNSUBSCRIBED_TEMPLATE_KEY = "UNSUBSCRIBED";
+export const TEMPLATE_QUIZ_RESULT_FULL = "QUIZ_RESULT_FULL";
 
 export interface RenderedEmail {
   subject: string;
@@ -20,15 +31,6 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-export function formatBrl(value: number): string {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
 }
 
 export function normalizeRecipientEmail(email: string): string {
@@ -315,10 +317,9 @@ export function renderE2Abandonment1hEmail(input: {
   unsubscribeUrl: string;
 }): RenderedEmail {
   const thresholdLabel = input.pfThresholdBrl
-    ? formatBrl(input.pfThresholdBrl)
-    : "R$ 261 mil";
-  const subject =
-    "Seu diagnóstico 2027 ficou salvo (atenção ao limite de R$ 261k)";
+    ? formatBRL(input.pfThresholdBrl)
+    : formatBRL(261_408);
+  const subject = `Seu diagnóstico 2027 ficou salvo (atenção ao limite de ${thresholdLabel})`;
   const greeting = input.recipientName?.trim()
     ? `Olá, ${escapeHtml(input.recipientName.trim())}.`
     : "Olá.";
@@ -330,18 +331,19 @@ export function renderE2Abandonment1hEmail(input: {
         ? "Pelo seu perfil informado, você está na zona de atenção do gatilho Art. 251 da LC 214/2025."
         : "Guardamos o seu pré-diagnóstico com a estimativa do gatilho Art. 251 da LC 214/2025.";
 
+  const frontPrice = formatBRL(97);
   const bodyHtml = [
     `<p style="margin:0 0 12px 0;">${greeting}</p>`,
     `<p style="margin:0 0 12px 0;">${escapeHtml(statusNote)}</p>`,
-    `<p style="margin:0 0 12px 0;">Com a correção pelo IPCA (BCB SGS 433), o teto anual da Pessoa Física está em <strong>${escapeHtml(thresholdLabel)}</strong> para quem aluga mais de 3 imóveis. No Short-Stay (&le; 90 dias), a alíquota efetiva de CBS+IBS começa em <strong>6,30% em 2027</strong> e avança até <strong>~16,5% em 2033</strong> — sem direito ao Redutor Social.</p>`,
-    `<p style="margin:0 0 4px 0;">Libere agora o <strong>Web App Lite Vitalício + Guia Interativo (R$ 97, pagamento único)</strong> com seus imóveis do quiz já pré-carregados.</p>`,
+    `<p style="margin:0 0 12px 0;">Com a correção pelo IPCA (BCB SGS 433), o teto anual da Pessoa Física está em <strong>${escapeHtml(thresholdLabel)}</strong> para quem aluga mais de 3 imóveis. No Short-Stay (&le; 90 dias), a alíquota efetiva de CBS+IBS começa em <strong>${formatPercentPoints(6.3)} em 2027</strong> e avança até <strong>~${formatPercentPoints(16.5)} em 2033</strong> — sem direito ao Redutor Social.</p>`,
+    `<p style="margin:0 0 4px 0;">Libere agora o <strong>Web App Lite Vitalício + Guia Interativo (${escapeHtml(frontPrice)}, pagamento único)</strong> com seus imóveis do quiz já pré-carregados.</p>`,
   ].join("");
 
   const html = renderEmailLayout({
     preheader: "Seu pré-diagnóstico 2027 está salvo — libere o cálculo exato em reais.",
     heading: "Seu diagnóstico 2027 ficou salvo",
     bodyHtml,
-    ctaLabel: "Liberar Acesso Vitalício por R$ 97",
+    ctaLabel: `Liberar Acesso Vitalício por ${frontPrice}`,
     ctaUrl: input.checkoutUrl,
     unsubscribeUrl: input.unsubscribeUrl,
   });
@@ -351,7 +353,7 @@ export function renderE2Abandonment1hEmail(input: {
     "",
     statusNote,
     `Teto anual PF corrigido pelo IPCA: ${thresholdLabel}.`,
-    `Libere seu acesso vitalício (R$ 97): ${input.checkoutUrl}`,
+    `Libere seu acesso vitalício (${frontPrice}): ${input.checkoutUrl}`,
     "",
     CRC_OAB_DISCLAIMER,
     `Cancelar inscrição: ${input.unsubscribeUrl}`,
@@ -375,18 +377,19 @@ export function renderE3Abandonment24hEmail(input: {
     ? `Olá, ${escapeHtml(input.recipientName.trim())}.`
     : "Olá.";
 
+  const frontPrice = formatBRL(97);
   const bodyHtml = [
     `<p style="margin:0 0 12px 0;">${greeting}</p>`,
     `<p style="margin:0 0 12px 0;">Um detalhe silencioso derruba a conta da maioria dos anfitriões de Airbnb e temporada: <strong>a taxa de limpeza cobrada do hóspede entra na receita bruta</strong> para estourar o gatilho de 2027 e compõe a base do Carnê-Leão (DARF 0190).</p>`,
     `<p style="margin:0 0 12px 0;">Por outro lado, o pagamento à diarista avulsa e a reposição de enxoval <strong>não são dedutíveis</strong> no Carnê-Leão Pessoa Física (IN RFB 1.500/2014). Lançar isso errado é convite para malha fina.</p>`,
-    `<p style="margin:0 0 4px 0;">No <strong>ImóvelBlindado 2027 Lite (R$ 97 vitalício)</strong> você simula PF &times; Holding 2027, testa o ganho de migrar para estadias &gt; 90 dias e acessa os 6 módulos práticos do Guia.</p>`,
+    `<p style="margin:0 0 4px 0;">No <strong>ImóvelBlindado 2027 Lite (${escapeHtml(frontPrice)} vitalício)</strong> você simula PF &times; Holding 2027, testa o ganho de migrar para estadias &gt; 90 dias e acessa os 6 módulos práticos do Guia.</p>`,
   ].join("");
 
   const html = renderEmailLayout({
     preheader: "Diária + taxa de limpeza somam no teto PF, mas diarista não deduz no Carnê-Leão.",
     heading: "O duplo golpe da taxa de limpeza no Airbnb",
     bodyHtml,
-    ctaLabel: "Voltar para Meu Diagnóstico (R$ 97)",
+    ctaLabel: `Voltar para Meu Diagnóstico (${frontPrice})`,
     ctaUrl: input.checkoutUrl,
     unsubscribeUrl: input.unsubscribeUrl,
   });
@@ -395,7 +398,7 @@ export function renderE3Abandonment24hEmail(input: {
     input.recipientName?.trim() ? `Olá, ${input.recipientName.trim()}.` : "Olá.",
     "",
     "A taxa de limpeza cobrada do hóspede entra na receita bruta para o limite PF 2027 e no Carnê-Leão, mas diarista avulsa não deduz.",
-    `Volte para o seu diagnóstico e libere o acesso vitalício (R$ 97): ${input.checkoutUrl}`,
+    `Volte para o seu diagnóstico e libere o acesso vitalício (${frontPrice}): ${input.checkoutUrl}`,
     "",
     CRC_OAB_DISCLAIMER,
     `Cancelar inscrição: ${input.unsubscribeUrl}`,
@@ -419,17 +422,19 @@ export function renderE5UpgradeDay2Email(input: {
     ? `Olá, ${escapeHtml(input.recipientName.trim())}.`
     : "Olá.";
 
+  const discountLabel = formatBRL(100);
+  const proAnnualLabel = formatBRL(297);
   const bodyHtml = [
     `<p style="margin:0 0 12px 0;">${greeting}</p>`,
-    `<p style="margin:0 0 12px 0;">Em 2027, a CBS+IBS sobre Short-Stay começa em <strong>6,30%</strong> — um valor que pode fazer parecer que o impacto é pequeno. Mas entre <strong>2029 e 2033</strong>, com a entrada gradual do IBS, a carga efetiva salta para <strong>~16,5%</strong> e o veredito entre <strong>PF e Holding pode inverter</strong>.</p>`,
-    `<p style="margin:0 0 12px 0;">Como você já é cliente Lite, garantimos <strong>R$ 100 de desconto</strong> para desbloquear o <strong>ImóvelBlindado PRO (R$ 297/ano)</strong> com curva completa 2027–2033, cálculo da Lei 15.270/IRPFM, payback do ITBI e imóveis ilimitados.</p>`,
+    `<p style="margin:0 0 12px 0;">Em 2027, a CBS+IBS sobre Short-Stay começa em <strong>${formatPercentPoints(6.3)}</strong> — um valor que pode fazer parecer que o impacto é pequeno. Mas entre <strong>2029 e 2033</strong>, com a entrada gradual do IBS, a carga efetiva salta para <strong>~${formatPercentPoints(16.5)}</strong> e o veredito entre <strong>PF e Holding pode inverter</strong>.</p>`,
+    `<p style="margin:0 0 12px 0;">Como você já é cliente Lite, garantimos <strong>${escapeHtml(discountLabel)} de desconto</strong> para desbloquear o <strong>ImóvelBlindado PRO (${escapeHtml(proAnnualLabel)}/ano)</strong> com curva completa 2027–2033, cálculo da Lei 15.270/IRPFM, payback do ITBI e imóveis ilimitados.</p>`,
   ].join("");
 
   const html = renderEmailLayout({
-    preheader: "Em 2029–2033 a carga salta de 6,30% para ~16,5%. Veja sua curva completa no PRO.",
+    preheader: `Em 2029–2033 a carga salta de ${formatPercentPoints(6.3)} para ~${formatPercentPoints(16.5)}. Veja sua curva completa no PRO.`,
     heading: "O salto da alíquota entre 2029 e 2033",
     bodyHtml,
-    ctaLabel: "Desbloquear Plano PRO com R$ 100 de Desconto",
+    ctaLabel: `Desbloquear Plano PRO com ${discountLabel} de Desconto`,
     ctaUrl: input.upgradeUrl,
     unsubscribeUrl: input.unsubscribeUrl,
   });
@@ -437,8 +442,8 @@ export function renderE5UpgradeDay2Email(input: {
   const text = [
     input.recipientName?.trim() ? `Olá, ${input.recipientName.trim()}.` : "Olá.",
     "",
-    "De 2027 para 2033, a carga efetiva de CBS+IBS no Short-Stay salta de 6,30% para ~16,5% e o veredito PF x Holding pode inverter.",
-    `Desbloqueie o Plano PRO (R$ 297/ano com R$ 100 abatidos do Lite): ${input.upgradeUrl}`,
+    `De 2027 para 2033, a carga efetiva de CBS+IBS no Short-Stay salta de ${formatPercentPoints(6.3)} para ~${formatPercentPoints(16.5)} e o veredito PF x Holding pode inverter.`,
+    `Desbloqueie o Plano PRO (${proAnnualLabel}/ano com ${discountLabel} abatidos do Lite): ${input.upgradeUrl}`,
     "",
     CRC_OAB_DISCLAIMER,
     `Cancelar inscrição: ${input.unsubscribeUrl}`,
@@ -510,22 +515,25 @@ export function renderE7IpcaAlertEmail(input: {
   const safeName = escapeHtml(input.recipientName?.trim() || "anfitrião");
   const safeMonth = escapeHtml(input.referenceMonth);
   const safeYear = escapeHtml(input.referenceYear);
-  const pfThresholdText = formatBrl(input.pfThresholdBrl);
-  const pfSurgeText = formatBrl(input.pfSurgeThresholdBrl);
-  const annualRevenueText = formatBrl(input.annualRevenueBrl);
+  const pfThresholdText = formatBRL(input.pfThresholdBrl);
+  const pfSurgeText = formatBRL(input.pfSurgeThresholdBrl);
+  const annualRevenueText = formatBRL(input.annualRevenueBrl);
+  const factorText = formatDecimalPtBr(input.cumulativeFactor, 4);
+  const pctUsedText = formatPercentPoints(input.pctUsedFormatted, 1);
+  const crossedPctText = formatPercentPoints(input.crossedPct, 0);
 
   const subject = `IPCA atualizado: seu novo limite PF em ${input.referenceMonth} é ${pfThresholdText}`;
 
   const bodyHtml = [
     `<p style="margin:0 0 12px 0;">Olá, ${safeName}.</p>`,
-    `<p style="margin:0 0 12px 0;">O IPCA oficial (BCB SGS 433) foi atualizado até <strong>${safeMonth}</strong> (fator acumulado <strong>${escapeHtml(String(input.cumulativeFactor))}</strong>).</p>`,
+    `<p style="margin:0 0 12px 0;">O IPCA oficial (BCB SGS 433) foi atualizado até <strong>${safeMonth}</strong> (fator acumulado <strong>${escapeHtml(factorText)}</strong>).</p>`,
     `<p style="margin:0 0 12px 0;">Seu novo limite anual da Pessoa Física (Art. 251 LC 214) é <strong>${escapeHtml(pfThresholdText)}</strong> (estouro +20%: <strong>${escapeHtml(pfSurgeText)}</strong>).</p>`,
-    `<p style="margin:0 0 4px 0;">Sua receita acumulada registrada em ${safeYear} atingiu <strong>${escapeHtml(annualRevenueText)}</strong> (<strong>${escapeHtml(String(input.pctUsedFormatted))}%</strong> do teto — marco de <strong>${escapeHtml(String(input.crossedPct))}%</strong> atingido).</p>`,
+    `<p style="margin:0 0 4px 0;">Sua receita acumulada registrada em ${safeYear} atingiu <strong>${escapeHtml(annualRevenueText)}</strong> (<strong>${escapeHtml(pctUsedText)}</strong> do teto — marco de <strong>${escapeHtml(crossedPctText)}</strong> atingido).</p>`,
   ].join("");
 
   const html = renderEmailLayout({
-    preheader: `Novo teto PF (${input.referenceMonth}): ${pfThresholdText}. Você atingiu ${input.pctUsedFormatted}% do limite.`,
-    heading: `Alerta de Gatilho PF (${input.crossedPct}% atingido)`,
+    preheader: `Novo teto PF (${input.referenceMonth}): ${pfThresholdText}. Você atingiu ${pctUsedText} do limite.`,
+    heading: `Alerta de Gatilho PF (${crossedPctText} atingido)`,
     bodyHtml,
     ctaLabel: "Abrir Termômetro e Subir CSV do Mês",
     ctaUrl: input.appUrl,
@@ -534,7 +542,7 @@ export function renderE7IpcaAlertEmail(input: {
 
   const text = [
     `IPCA atualizado (${input.referenceMonth}): novo limite PF = ${pfThresholdText} (estouro +20%: ${pfSurgeText}).`,
-    `Receita acumulada em ${input.referenceYear}: ${annualRevenueText} (${input.pctUsedFormatted}% do teto).`,
+    `Receita acumulada em ${input.referenceYear}: ${annualRevenueText} (${pctUsedText} do teto).`,
     `Acesse o Termômetro: ${input.appUrl}`,
     "",
     CRC_OAB_DISCLAIMER,
@@ -727,27 +735,28 @@ export function renderE4DownsellBridgeDay3Email(input: {
 }): RenderedEmail {
   const name = input.recipientName?.trim();
   const greeting = name ? `Olá, ${escapeHtml(name)}.` : "Olá.";
-  const subject =
-    "Comece pelo Diagnóstico Completo + Guia 2027 por R$ 97 (pagamento único)";
+  const frontPrice = formatBRL(97);
+  const creditLabel = formatBRL(100);
+  const saasAnnualPrice = formatBRL(397);
+  const subject = `Comece pelo Diagnóstico Completo + Guia 2027 por ${frontPrice} (pagamento único)`;
 
   const bodyHtml = [
     `<p style="margin:0 0 12px 0;">${greeting}</p>`,
-    `<p style="margin:0 0 12px 0;">Você rodou a Calculadora Express do <strong>ImóvelBlindado 2027</strong> há alguns dias, mas ainda não ativou o Plano Pro (R$ 397/ano).</p>`,
-    `<p style="margin:0 0 12px 0;">Se você prefere validar primeiro o impacto real da <strong>LC 214/2025</strong> e da <strong>Lei 15.270/2025</strong> no seu portfólio sem assinatura recorrente, liberamos o <strong>Acesso Lite Vitalício + Guia Interativo 6 Módulos por R$ 97 (pagamento único)</strong>:</p>`,
+    `<p style="margin:0 0 12px 0;">Você rodou a Calculadora Express do <strong>ImóvelBlindado 2027</strong> há alguns dias, mas ainda não ativou o Plano Pro (${escapeHtml(saasAnnualPrice)}/ano).</p>`,
+    `<p style="margin:0 0 12px 0;">Se você prefere validar primeiro o impacto real da <strong>LC 214/2025</strong> e da <strong>Lei 15.270/2025</strong> no seu portfólio sem assinatura recorrente, liberamos o <strong>Acesso Lite Vitalício + Guia Interativo 6 Módulos por ${escapeHtml(frontPrice)} (pagamento único)</strong>:</p>`,
     `<ul style="margin:0 0 12px 0;padding-left:20px;">
       <li>Cadastro de até 4 imóveis no Web App (sem planilha de Excel)</li>
       <li>Termômetro do Gatilho PF (&gt; 3 imóveis + teto IPCA) + comparativo PF &times; Holding 2027</li>
       <li>Simulador 90d &times; 91d e Guia Completo em 6 módulos</li>
-      <li>Se decidir subir para o Pro depois, os R$ 97 viram <strong>R$ 100 de crédito</strong> no plano anual</li>
+      <li>Se decidir subir para o Pro depois, os ${escapeHtml(frontPrice)} viram <strong>${escapeHtml(creditLabel)} de crédito</strong> no plano anual</li>
     </ul>`,
   ].join("");
 
   const html = renderEmailLayout({
-    preheader:
-      "Sem assinatura anual: comece pelo Acesso Lite Vitalício + Guia 2027 por R$ 97 únicos.",
-    heading: "Comece pelo ImóvelBlindado Lite Vitalício (R$ 97)",
+    preheader: `Sem assinatura anual: comece pelo Acesso Lite Vitalício + Guia 2027 por ${frontPrice} únicos.`,
+    heading: `Comece pelo ImóvelBlindado Lite Vitalício (${frontPrice})`,
     bodyHtml,
-    ctaLabel: "Liberar Acesso Lite Vitalício por R$ 97",
+    ctaLabel: `Liberar Acesso Lite Vitalício por ${frontPrice}`,
     ctaUrl: input.liteOfferUrl,
     unsubscribeUrl: input.unsubscribeUrl,
   });
@@ -756,7 +765,7 @@ export function renderE4DownsellBridgeDay3Email(input: {
     name ? `Olá, ${name}.` : "Olá.",
     "",
     "Você testou a Calculadora Express do ImóvelBlindado 2027 há alguns dias.",
-    "Se preferir começar sem assinatura anual, libere o Acesso Lite Vitalício + Guia 6 Módulos por R$ 97 (pagamento único) — com crédito de R$ 100 caso faça upgrade para o Pro depois:",
+    `Se preferir começar sem assinatura anual, libere o Acesso Lite Vitalício + Guia 6 Módulos por ${frontPrice} (pagamento único) — com crédito de ${creditLabel} caso faça upgrade para o Pro depois:`,
     input.liteOfferUrl,
     "",
     CRC_OAB_DISCLAIMER,
@@ -801,6 +810,188 @@ export function renderVideosReleasedEmail(input: {
     "",
     "As aulas em vídeo dos 6 módulos do Guia ImóvelBlindado 2027 já estão liberadas gratuitamente na sua conta.",
     `Acesse o Guia para assistir: ${input.guideUrl}`,
+    "",
+    CRC_OAB_DISCLAIMER,
+    `Cancelar inscrição: ${input.unsubscribeUrl}`,
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+// ---------------------------------------------------------------------------
+// Resultado Completo do Quiz (enviado 1x na captura de e-mail da etapa 6)
+// ---------------------------------------------------------------------------
+
+export interface QuizResultEmailInput {
+  ipcaReferenceMonth: string;
+  ipcaFactor: number;
+  assumedInputs: {
+    propertyCount: number;
+    alreadyUsesPj: boolean;
+    annualRevenueBrl: number;
+    monthlyRevenueBrl: number;
+  };
+  pfTrigger: {
+    status: "GREEN" | "YELLOW" | "RED";
+    isPfTaxpayerIbsCbs: boolean;
+    thresholdRevenueAnnual: number;
+    surgeThresholdRevenueAnnual: number;
+    message: string;
+  };
+  estimatedIbsCbs: {
+    year2027Annual: number;
+    year2027Monthly: number;
+    year2033Annual: number;
+    year2033Monthly: number;
+    effectiveRate2027: number;
+    effectiveRate2033: number;
+  };
+  pfVsHolding: {
+    year2027: {
+      pfTotalAnnual: number;
+      holdingTotalAnnual: number;
+      annualSavingsWithHolding: number;
+    };
+    year2033: {
+      pfTotalAnnual: number;
+      holdingTotalAnnual: number;
+      annualSavingsWithHolding: number;
+    };
+    yearlyProjection: Array<{
+      year: number;
+      pfIbsCbsAnnual: number;
+      pfTotalAnnual: number;
+      holdingIbsCbsAnnual: number;
+      holdingTotalAnnual: number;
+      annualSavingsWithHolding: number;
+    }>;
+    totalOperationalSavings2027To2033: number;
+    bestOptionSavings2027Annual: number;
+    bestOptionSavings2027To2033: number;
+  };
+  recommendation: {
+    verdict: string;
+    headline: string;
+    summary: string;
+    highlights: string[];
+  };
+  resultUrl: string;
+  unsubscribeUrl: string;
+}
+
+export function renderQuizResultEmail(
+  input: QuizResultEmailInput,
+): RenderedEmail {
+  const statusLabel =
+    input.pfTrigger.status === "RED"
+      ? "CRÍTICO — Enquadrado no gatilho Art. 251"
+      : input.pfTrigger.status === "YELLOW"
+        ? "ATENÇÃO — Próximo do gatilho Art. 251"
+        : "ABAIXO DO GATILHO PF em 2027";
+
+  const thresholdText = formatBRL(input.pfTrigger.thresholdRevenueAnnual);
+  const surgeText = formatBRL(input.pfTrigger.surgeThresholdRevenueAnnual);
+  const ibs2027Annual = formatBRL(input.estimatedIbsCbs.year2027Annual);
+  const ibs2027Monthly = formatBRL(input.estimatedIbsCbs.year2027Monthly);
+  const ibs2033Annual = formatBRL(input.estimatedIbsCbs.year2033Annual);
+  const ibs2033Monthly = formatBRL(input.estimatedIbsCbs.year2033Monthly);
+  const rate2027 = formatPercentFromRate(input.estimatedIbsCbs.effectiveRate2027);
+  const rate2033 = formatPercentFromRate(input.estimatedIbsCbs.effectiveRate2033);
+
+  const pf2027 = formatBRL(input.pfVsHolding.year2027.pfTotalAnnual);
+  const holding2027 = formatBRL(input.pfVsHolding.year2027.holdingTotalAnnual);
+  const pf2033 = formatBRL(input.pfVsHolding.year2033.pfTotalAnnual);
+  const holding2033 = formatBRL(input.pfVsHolding.year2033.holdingTotalAnnual);
+
+  const savings2027 = formatBRL(input.pfVsHolding.bestOptionSavings2027Annual);
+  const savingsAccum = formatBRL(input.pfVsHolding.bestOptionSavings2027To2033);
+  const preferredRegime2027 =
+    input.pfVsHolding.year2027.annualSavingsWithHolding > 0
+      ? "Holding Patrimonial"
+      : "Pessoa Física (PF)";
+
+  const projectionRowsHtml = input.pfVsHolding.yearlyProjection
+    .map(
+      (row) => `<tr>
+        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;">${row.year}</td>
+        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;text-align:right;">${escapeHtml(formatBRL(row.pfTotalAnnual))}</td>
+        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;text-align:right;">${escapeHtml(formatBRL(row.holdingTotalAnnual))}</td>
+      </tr>`,
+    )
+    .join("");
+
+  const highlightsHtml =
+    input.recommendation.highlights.length > 0
+      ? `<ul style="margin:8px 0 16px 0;padding-left:20px;">${input.recommendation.highlights
+          .map((h) => `<li style="margin:0 0 6px 0;">${escapeHtml(h)}</li>`)
+          .join("")}</ul>`
+      : "";
+
+  const subject = "Seu resultado completo — Diagnóstico ImóvelBlindado 2027";
+
+  const bodyHtml = [
+    `<p style="margin:0 0 12px 0;">Olá! Concluímos o cálculo do seu diagnóstico tributário para a Reforma Tributária (<strong>LC 214/2025</strong> e <strong>Lei 15.270/2025</strong>) com base nas respostas do quiz (IPCA ${escapeHtml(input.ipcaReferenceMonth)}, fator ${escapeHtml(formatDecimalPtBr(input.ipcaFactor, 4))}).</p>`,
+    `<h2 style="margin:16px 0 8px 0;font-size:16px;color:#0f172a;">1. Gatilho Art. 251 (Pessoa Física)</h2>`,
+    `<p style="margin:0 0 8px 0;"><strong>Status:</strong> ${escapeHtml(statusLabel)}</p>`,
+    `<p style="margin:0 0 8px 0;">${escapeHtml(input.pfTrigger.message)}</p>`,
+    `<p style="margin:0 0 12px 0;font-size:13px;color:#475569;">Teto anual PF corrigido pelo IPCA: <strong>${escapeHtml(thresholdText)}</strong> (estouro +20% no ano corrente: <strong>${escapeHtml(surgeText)}</strong>).</p>`,
+    `<h2 style="margin:16px 0 8px 0;font-size:16px;color:#0f172a;">2. Carga estimada de CBS + IBS (2027 a 2033)</h2>`,
+    `<ul style="margin:0 0 12px 0;padding-left:20px;">
+      <li><strong>2027:</strong> ${escapeHtml(ibs2027Monthly)}/mês (${escapeHtml(ibs2027Annual)}/ano — alíquota efetiva ${escapeHtml(rate2027)})</li>
+      <li><strong>2033 (transição plena):</strong> ${escapeHtml(ibs2033Monthly)}/mês (${escapeHtml(ibs2033Annual)}/ano — alíquota efetiva ${escapeHtml(rate2033)})</li>
+    </ul>`,
+    `<h2 style="margin:16px 0 8px 0;font-size:16px;color:#0f172a;">3. Comparação PF &times; Holding (2027–2033)</h2>`,
+    `<p style="margin:0 0 8px 0;"><strong>2027:</strong> PF ${escapeHtml(pf2027)}/ano vs. Holding ${escapeHtml(holding2027)}/ano<br/><strong>2033:</strong> PF ${escapeHtml(pf2033)}/ano vs. Holding ${escapeHtml(holding2033)}/ano</p>`,
+    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;margin:8px 0 16px 0;border:1px solid #e2e8f0;">
+      <thead>
+        <tr style="background-color:#f8fafc;">
+          <th style="padding:8px;text-align:left;font-size:12px;color:#475569;border-bottom:1px solid #e2e8f0;">Ano</th>
+          <th style="padding:8px;text-align:right;font-size:12px;color:#475569;border-bottom:1px solid #e2e8f0;">Custo Anual PF</th>
+          <th style="padding:8px;text-align:right;font-size:12px;color:#475569;border-bottom:1px solid #e2e8f0;">Custo Anual Holding</th>
+        </tr>
+      </thead>
+      <tbody>${projectionRowsHtml}</tbody>
+    </table>`,
+    `<h2 style="margin:16px 0 8px 0;font-size:16px;color:#0f172a;">4. Veredito e economia possível</h2>`,
+    `<p style="margin:0 0 8px 0;"><strong>${escapeHtml(input.recommendation.headline)}</strong></p>`,
+    `<p style="margin:0 0 8px 0;">${escapeHtml(input.recommendation.summary)}</p>`,
+    `<p style="margin:0 0 12px 0;">Escolhendo o melhor regime (<strong>${escapeHtml(preferredRegime2027)}</strong> em 2027), a diferença anual estimada é de <strong>${escapeHtml(savings2027)}/ano em 2027</strong> e até <strong>${escapeHtml(savingsAccum)} acumulados entre 2027 e 2033</strong>.</p>`,
+    highlightsHtml,
+  ].join("");
+
+  const html = renderEmailLayout({
+    preheader: `Seu diagnóstico completo 2027–2033: ${input.recommendation.headline}`,
+    heading: "Seu resultado completo — ImóvelBlindado 2027",
+    bodyHtml,
+    ctaLabel: "Ver o cálculo exato",
+    ctaUrl: input.resultUrl,
+    unsubscribeUrl: input.unsubscribeUrl,
+  });
+
+  const projectionLinesText = input.pfVsHolding.yearlyProjection.map(
+    (row) =>
+      `  - ${row.year}: PF ${formatBRL(row.pfTotalAnnual)}/ano | Holding ${formatBRL(row.holdingTotalAnnual)}/ano`,
+  );
+
+  const text = [
+    "Seu resultado completo — Diagnóstico ImóvelBlindado 2027",
+    "",
+    `1. Gatilho Art. 251: ${statusLabel}`,
+    input.pfTrigger.message,
+    `Teto anual PF (IPCA ${input.ipcaReferenceMonth}): ${thresholdText} (estouro +20%: ${surgeText}).`,
+    "",
+    "2. Carga estimada de CBS + IBS:",
+    `  - 2027: ${ibs2027Monthly}/mês (${ibs2027Annual}/ano, alíquota efetiva ${rate2027})`,
+    `  - 2033: ${ibs2033Monthly}/mês (${ibs2033Annual}/ano, alíquota efetiva ${rate2033})`,
+    "",
+    "3. Comparação PF x Holding (2027–2033):",
+    ...projectionLinesText,
+    "",
+    `4. Veredito: ${input.recommendation.headline}`,
+    input.recommendation.summary,
+    `Economia possível escolhendo o melhor regime: ${savings2027}/ano em 2027 e até ${savingsAccum} acumulados em 2027–2033.`,
+    "",
+    `Ver o cálculo exato: ${input.resultUrl}`,
     "",
     CRC_OAB_DISCLAIMER,
     `Cancelar inscrição: ${input.unsubscribeUrl}`,

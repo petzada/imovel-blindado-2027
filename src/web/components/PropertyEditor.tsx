@@ -1,3 +1,4 @@
+import { decimal } from "@/lib/format"
 import { useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog"
 import { Button } from "./ui/button"
@@ -35,7 +36,6 @@ const amounts = {
 }
 type AmountKey = keyof typeof amounts
 const amountKeys = Object.keys(amounts) as AmountKey[]
-const decimal = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const selectStyle = "min-h-11 w-full min-w-0 rounded-control border border-input bg-card px-2"
 
 export type EditorAction = { mode: "create" } | { mode: "edit" | "delete"; property: PropertyDTO }

@@ -1,3 +1,4 @@
+import { formatBRL, formatMonth } from "@/lib/format"
 import { useState, type FormEvent } from "react"
 import { api } from "@/lib/api/client"
 import { checkoutTracking } from "@/lib/api/pix-auto"
@@ -35,7 +36,7 @@ export function ExpressCalculator({ tag, label }: { tag?: string; label?: string
     if (!inputs) {
       const cents = parseCents(amount)
       if (!cents || cents < 1) return warn("Informe uma receita positiva em reais com até duas casas decimais.")
-      if (cents > 1_000_000_000) return warn("Informe uma receita de até R$ 10 milhões por mês.")
+      if (cents > 1_000_000_000) return warn("Informe uma receita de até R$ 10.000.000,00 por mês.")
       setInputs({ monthlyRevenueCents: cents, propertyCount: Number(count), rentalType: type })
       return
     }
@@ -45,13 +46,23 @@ export function ExpressCalculator({ tag, label }: { tag?: string; label?: string
     try {
       const { leadId, leadEventId, preview } = await api<{ leadId: string; leadEventId?: string; preview?: { ipcaFactor: number; ipcaReferenceMonth: string } }>("/api/express/lead", {
         method: "POST", signal: AbortSignal.timeout(20000),
-        body: JSON.stringify({ email: String(data.get("email")).trim(), whatsapp: data.get("whatsapp") || undefined,
+        body: JSON.stringify({ email: String(data.get("email")).trim(),
           inputs: { monthlyRevenue: reais(inputs.monthlyRevenueCents), properties: inputs.propertyCount, rentalType: inputs.rentalType },
           turnstileToken: token, tracking: checkoutTracking() }),
       })
       if (!leadId) throw new Error()
+      const report = simulateExpress(inputs, preview?.ipcaFactor)
+      const gap = report.year2027.annualSavingsWithHolding
+      try {
+        sessionStorage.setItem("ib:express-email", String(data.get("email")).trim())
+        sessionStorage.setItem("ib:express-result", JSON.stringify({
+          diagnosis: signals[report.pfTrigger.status] + " · Custo anual estimado na PF de " + formatBRL(report.year2027.pf.totalCostAnnual),
+          savings: gap === 0 ? "Os custos estimados são iguais em 2027."
+            : (gap > 0 ? "A Holding" : "A pessoa física") + " custa " + formatBRL(Math.abs(gap)) + " a menos em 2027.",
+        }))
+      } catch { /* O checkout permite digitar o e-mail novamente. */ }
       setMonth(preview?.ipcaReferenceMonth ?? "2026-12")
-      setResult(simulateExpress(inputs, preview?.ipcaFactor))
+      setResult(report)
       trackLead(leadEventId ?? "lead_" + leadId)
       conversion(leadId, tag, label)
     } catch {
@@ -70,7 +81,7 @@ export function ExpressCalculator({ tag, label }: { tag?: string; label?: string
         <th scope="row">{year}</th><td><MoneyValue value={pf.totalCostMonthly} /></td><td><MoneyValue value={pf.totalCostAnnual} /></td>
       </tr>)}</tbody>
     </table></div>
-    <p>Cenário-base com receita constante, dividida igualmente entre imóveis, sem outras rendas, créditos ou despesas. IPCA de referência de {month}.</p>
+    <p>Cenário-base com receita constante, dividida igualmente entre imóveis, sem outras rendas, créditos ou despesas. IPCA de referência de {formatMonth(month)}.</p>
     <a className="cta" href="#planos">Comparar planos Pro</a>
     <Button className="secondary" onClick={back}>Refazer simulação</Button>
   </>
@@ -87,7 +98,6 @@ export function ExpressCalculator({ tag, label }: { tag?: string; label?: string
     </fieldset> : <>
       <fieldset key="contact" disabled={busy}>
         <label>E-mail para liberar o resultado<Input required autoFocus type="email" name="email" autoComplete="email" /></label>
-        <label>WhatsApp com DDD (opcional)<Input name="whatsapp" type="tel" autoComplete="tel" pattern="[0-9]{10,13}" placeholder="Somente números" /></label>
         <p>Usaremos seus dados para o diagnóstico e para enviar informações sobre os planos.</p>
         <Button className="secondary" onClick={back}>Revisar dados</Button>
       </fieldset>

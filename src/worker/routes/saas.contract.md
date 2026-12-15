@@ -75,9 +75,10 @@ Captura o lead da Calculadora Express 60s (`/saas#calculadora`), persiste em `qu
 
 Checkout transparente do Funil B (AbacatePay v2), espelhando exatamente o contrato e as garantias de segurança de `POST /api/checkout/front`:
 - **Preços 100% server-side:**
-  - `SAAS_ANNUAL_397`: **R$ 397,00** (`39700` centavos) — Cartão até **12x** (`passFeesToCustomer` se `installments > 1`) **ou** Pix avulso (`expiresIn = 900s`)
+  - `SAAS_ANNUAL_397`: **R$ 397,00** (`39700` centavos) — Cartão até **12x** (1x à vista sem juros; 2x..12x com juros embutidos pela fórmula Price, taxa mensal configurável via env `CARD_INSTALLMENT_MONTHLY_RATE_PCT`, default `2.99` % a.m., parcela arredondada para cima ao centavo, `totalCents = parcela × n`) **ou** Pix avulso (`expiresIn = 900s`)
   - `SAAS_MONTHLY_49`: **R$ 49,00** (`4900` centavos) — **Somente Cartão (1x)**; salva `cardToken` criptografado (AES-GCM) e cria assinatura `CARD_TOKEN_CRON` (`cycle = 'MONTHLY'`, renovada pelo cron `IB-025`). Para Pix Automático mensal/anual recorrente, usar `POST /api/checkout/pix-auto` (sem bump).
   - `bump: true` (opcional): adiciona **Kit Blindagem (+ R$ 47,00 = `4700` centavos)** na cobrança inicial (nunca cobrado nas renovações).
+  - Em todos os checkouts de cartão (`POST /api/checkout/front`, `POST /api/checkout/oto`, `POST /api/checkout/saas`), o servidor valida `installments` (`1..maxInstallments`), recomputa `totalCents` via tabela Price, cobra `totalCents` (com `passFeesToCustomer: false`) e registra `orders.amount_cents = totalCents`. Renovações (`subscriptions.amount_cents`) continuam no valor base do plano à vista (1x).
 - **Proteções:** Turnstile + `CHECKOUT_RATE_LIMITER` + `Idempotency-Key` (header `Idempotency-Key` ou `body.idempotencyKey`).
 - **Cookies:** emite `ib_order` assinado (HMAC) para polling em `GET /api/orders/:id/status` e replay idempotente; emite sessão Better Auth somente quando a conta é recém-criada por este pedido (regra anti-takeover).
 
@@ -168,7 +169,52 @@ Também retorna `orderId: string | null` (do pedido pago criado pelo webhook Woo
 
 ---
 
-## 3. Variáveis Google Ads Públicas para a LP (`/saas`)
+## 3. `GET /api/checkout/installments`
+
+Retorna a tabela oficial de parcelamento no cartão (1x..maxInstallments) calculada **estritamente no servidor** a partir do catálogo de produtos/planos (o cliente **nunca** informa `amountCents`).
+
+### Query Params
+
+- `product` (**obrigatório**): chave do catálogo server-side:
+  - `FRONT` (alias `FRONT_LITE`): base `R$ 97,00` (`9700` centavos), aceita `bump=0|1`, até `12x`
+  - `SAAS_ANNUAL_397`: base `R$ 397,00` (`39700` centavos), aceita `bump=0|1`, até `12x`
+  - `SAAS_MONTHLY_49`: base `R$ 49,00` (`4900` centavos), aceita `bump=0|1`, até `1x`
+  - `PRO_ANNUAL_297`: base `R$ 297,00` (`29700` centavos), sem bump, até `12x`
+  - `PRO_SEMI_197`: base `R$ 197,00` (`19700` centavos), sem bump, até `6x`
+  - `PRO_MONTHLY_39`: base `R$ 39,00` (`3900` centavos), sem bump, até `1x`
+  - `BUMP` (alias `BUMP_ONLY`): base `R$ 47,00` (`4700` centavos), sem bump, até `1x`
+- `bump` (opcional, default `0`): `0` ou `1` (soma `+ R$ 47,00` quando permitido pelo produto).
+
+### Fórmula (juros embutidos)
+
+- `1x`: `installmentCents = baseAmountCents`, `totalCents = baseAmountCents`.
+- `2x..12x`: tabela Price com taxa mensal `CARD_INSTALLMENT_MONTHLY_RATE_PCT` (env opcional, default `2.99` % a.m.), arredondando cada parcela para cima ao centavo (`Math.ceil`) e `totalCents = installmentCents * installments`.
+- **Mínimo de R$ 10,00 por parcela (regra da AbacatePay: `amount >= n * 1000`).** Opções abaixo disso não são listadas e o POST de checkout responde `400 VALIDATION_ERROR` sem cobrar. Ex.: Front R$ 97,00 sem bump vai até `11x de R$ 10,48` (12x daria R$ 9,74); com bump (R$ 144,00) chega a `12x de R$ 14,46`.
+- O cartão novo precisa ser tokenizado (`AbacatePay.create({ amount })`) com o **mesmo `totalCents`** que será cobrado; o front usa o `totalCents` da opção escolhida. Cartão salvo (`cardToken`) aceita qualquer valor.
+- Pix Automático (Woovi): `customer.phone` é opcional (a Woovi só documenta o endereço como obrigatório); se enviado, 10–13 dígitos.
+
+### Response `200 OK`
+
+```ts
+{
+  product: string;
+  bump: boolean;
+  baseAmountCents: number;
+  maxInstallments: number;
+  options: Array<{
+    installments: number;     // 1..maxInstallments
+    installmentCents: number; // valor da parcela em centavos
+    totalCents: number;       // installmentCents * installments
+  }>;
+}
+```
+
+### Erros
+- `400 { code: "VALIDATION_ERROR", issues: string[] }` — `product` ausente/desconhecido, `bump` inválido ou `bump=1` em produto que não aceita bump.
+
+---
+
+## 4. Variáveis Google Ads Públicas para a LP (`/saas`)
 
 A LP SSR `src/worker/pages/lp-funil-b.tsx` pode ler de `c.env`:
 - `GOOGLE_ADS_TAG_ID` (ex.: `AW-123456789`)

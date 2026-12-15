@@ -5,6 +5,12 @@ import { isLocalEnvironment } from "./runtime-env";
 export const TURNSTILE_SITEVERIFY_URL =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
+/**
+ * Chaves secretas de TESTE da Cloudflare (sempre aprovam/reprovam qualquer token).
+ * Fora do ambiente local equivalem a um bypass e por isso falham fechado.
+ */
+const TURNSTILE_TEST_SECRET_REGEX = /^[123]x0{31}AA$/;
+
 export interface TurnstileVerificationResult {
   ok: boolean;
   bypassed?: boolean;
@@ -30,6 +36,13 @@ export async function verifyTurnstileToken(
       return { ok: true, bypassed: true };
     }
     return { ok: false, errorCodes: ["missing-secret-key"] };
+  }
+
+  if (
+    TURNSTILE_TEST_SECRET_REGEX.test(trimmedSecret) &&
+    !isLocalEnvironment(env)
+  ) {
+    return { ok: false, errorCodes: ["test-secret-in-production"] };
   }
 
   const trimmedToken = token?.trim() ?? "";
