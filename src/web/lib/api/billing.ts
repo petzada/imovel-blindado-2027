@@ -2,13 +2,13 @@ import { api } from "./client"
 import type { Me } from "./types"
 
 export const plans = {
-  PRO_ANNUAL_297: { label: "Anual", period: "ano", price: 297, max: 12 },
-  PRO_SEMI_197: { label: "Semestral", period: "semestre", price: 197, max: 6 },
-  PRO_MONTHLY_39: { label: "Mensal", period: "mês", price: 39, max: 1 },
+  PRO_ANNUAL_297: { label: "Anual", period: "ano", price: 297, max: 10 },
+  PRO_SEMI_197: { label: "Semestral", period: "semestre", price: 197, max: 10 },
+  PRO_MONTHLY_39: { label: "Mensal", period: "mês", price: 39, max: 10 },
 } as const
 export const saasPlans = {
-  SAAS_ANNUAL_397: { label: "Anual", period: "ano", price: 397, max: 12 },
-  SAAS_MONTHLY_49: { label: "Mensal", period: "mês", price: 49, max: 1 },
+  SAAS_ANNUAL_397: { label: "Anual", period: "ano", price: 397, max: 10 },
+  SAAS_MONTHLY_49: { label: "Mensal", period: "mês", price: 49, max: 10 },
 } as const
 export const allPlans = { ...plans, ...saasPlans }
 export type Plan = keyof typeof plans

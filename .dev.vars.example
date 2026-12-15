@@ -21,7 +21,7 @@ ABACATEPAY_API_KEY=
 ABACATE_WEBHOOK_SECRET=
 ABACATE_WEBHOOK_PUBLIC_KEY=
 ENCRYPTION_KEY=
-# Taxa mensal (% ao mês) para parcelamento 2x..12x no cartão com juros embutidos (Price; default 2.99)
+# Taxa mensal (% ao mês) para parcelamento 2x..10x no cartão com juros embutidos (Price; default 2.99)
 CARD_INSTALLMENT_MONTHLY_RATE_PCT=2.99
 
 # Tracking R1 (Meta Pixel + CAPI)

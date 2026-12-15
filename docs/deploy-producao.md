@@ -91,7 +91,7 @@ Já declarados no `wrangler.jsonc` (`ratelimits`) e provisionados automaticament
 | `GOOGLE_ADS_OAUTH_CLIENT_SECRET` | Opcional (EC API) | Mesmo OAuth 2.0 Client | `GOCSPX-...` |
 | `GOOGLE_ADS_OAUTH_REFRESH_TOKEN` | Opcional (EC API) | OAuth 2.0 Playground / script de consentimento com escopo `https://www.googleapis.com/auth/adwords` | `1//0...` |
 | `CSP_ENFORCE` | Opcional | Definido manualmente após janela de observação Report-Only (ver [`docs/csp.md`](./csp.md)) | `"true"` para modo bloqueante; ausente/`"false"` para Report-Only |
-| `CARD_INSTALLMENT_MONTHLY_RATE_PCT` | Opcional | Taxa mensal (% a.m.) para parcelamento 2x..12x no cartão com juros embutidos (tabela Price) | `2.99` (default quando ausente) |
+| `CARD_INSTALLMENT_MONTHLY_RATE_PCT` | Opcional | Taxa mensal (% a.m.) para parcelamento 2x..10x no cartão com juros embutidos (tabela Price) | `2.99` (default quando ausente) |
 
 > **Atenção:** `WOOVI_WEBHOOK_PUBLIC_KEY` é apenas para testes locais/dev e é **ignorada em produção** (em produção o Worker busca e faz cache das chaves públicas RSA diretamente na API da Woovi usando `WOOVI_APP_ID`).
 

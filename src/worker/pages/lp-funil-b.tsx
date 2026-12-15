@@ -138,7 +138,7 @@ export function createLpFunilBRoutes(): Hono<AppBindings> {
         <section id="planos"><h2>Escolha seu plano Pro</h2>
           <div class="plans">
             <article class="panel recommended"><small>ANUAL · ECONOMIZE R$ 191,00 EM 12 MESES</small>
-              <h3>R$ 397,00/ano</h3><p>Cartão em até 12x, Pix anual à vista ou Pix Automático.</p>
+              <h3>R$ 397,00/ano</h3><p>Cartão em até 10x, Pix anual à vista ou Pix Automático.</p>
               <a class="cta" href="/saas/checkout?plan=annual">Escolher anual</a></article>
             <article class="panel"><small>MENSAL</small><h3>R$ 49,00/mês</h3><p>Cartão recorrente ou Pix Automático. Cancele em Minha conta.</p>
               <a class="cta secondary" href="/saas/checkout?plan=monthly">Escolher mensal</a></article>

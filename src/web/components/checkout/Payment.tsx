@@ -36,6 +36,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   const [installments, setInstallments] = useState(1)
   // Total da parcela escolhida (juros embutidos), calculado pelo servidor; o cartão é tokenizado com ele.
   const [cardTotal, setCardTotal] = useState<number>()
+  const [apiMax, setApiMax] = useState<number>()
   const [tokenize, setTokenize] = useState<Tokenize | null>(null)
   const ready = useCallback((fn: Tokenize | null) => setTokenize(() => fn), [])
   const [verification, setVerification] = useState(devToken)
@@ -43,7 +44,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
   const [error, setError] = useState("")
-  useEffect(() => { setInstallments(1); setCardTotal(undefined); setError("") }, [plan, bump])
+  useEffect(() => { setInstallments(1); setCardTotal(undefined); setApiMax(undefined); setError("") }, [plan, bump])
   const pixKey = "ib:pix:" + (saas ? plan : front ? "front" : plan === "PRO_ANNUAL_297" ? "annual" : "downsell")
   const [pix, setPix] = useState<(Pix & { scope: string; price: number; plan?: Plan }) | undefined>(() => {
     try {
@@ -52,7 +53,8 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
     } catch { return undefined }
   })
   const price = plan ? plans[plan].price + (saas && bump ? 47 : 0) : frontTotal(bump)
-  const max = plan ? plans[plan].max : 12
+  const max = plan ? plans[plan].max : 10
+  const effectiveMax = apiMax ?? max
   const paymentMethod = guest && method === "NEW_CARD" ? "CARD" : method
   const scope = ["ib", plan ?? "front", price, paymentMethod, installments].join(":")
   const [quiz, setQuiz] = useState<Contact>()
@@ -154,7 +156,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   </Suspense>
 
   const installmentPicker = max > 1 && <Installments key={price} product={plan ?? "FRONT"} bump={bump}
-    max={max} value={installments} onChange={setInstallments} onTotal={setCardTotal} />
+    max={max} value={installments} onChange={setInstallments} onTotal={setCardTotal} onMax={setApiMax} />
   return <form className="grid min-w-0 gap-4" onSubmit={submit}>
     <fieldset disabled={busy} className="grid min-w-0 gap-4">
       {children}
@@ -173,7 +175,7 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
         <TabsList aria-label="Forma de pagamento">
           {saved && <TabsTrigger value="SAVED_CARD">Cartão salvo · 1 clique</TabsTrigger>}
           {!monthly && <TabsTrigger value="PIX">Pix</TabsTrigger>}
-          <TabsTrigger value="NEW_CARD">{monthly ? "Cartão" : guest ? "Cartão (até 12x)" : "Cartão novo"}</TabsTrigger>
+          <TabsTrigger value="NEW_CARD">{monthly ? "Cartão" : guest ? `Cartão (até ${effectiveMax}x)` : "Cartão novo"}</TabsTrigger>
         </TabsList>
         <TabsContent value="PIX">Pague à vista pelo QR Code ou Pix Copia e Cola.{plan && " Pix avulso, sem renovação automática."}</TabsContent>
         {saved && <TabsContent value="SAVED_CARD" className="grid gap-3">Use o mesmo cartão da compra do Lite com 1 clique.{method === "SAVED_CARD" && installmentPicker}</TabsContent>}

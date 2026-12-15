@@ -3,24 +3,53 @@ import { api } from "@/lib/api/client"
 import { formatBRL } from "@/lib/format"
 
 type Option = { installments: number; installmentCents: number; totalCents: number }
+type InstallmentsResponse = {
+  maxInstallments?: number
+  monthlyRatePct?: number
+  annualRatePct?: number
+  options: Option[]
+}
+type Rates = { monthlyRatePct: number; annualRatePct: number }
 type Props = {
   product: string; bump?: boolean; max: number; value: number
   onChange: (count: number) => void
   /** Total cobrado da opção escolhida, em centavos: o cartão novo precisa ser tokenizado com este valor. */
   onTotal?: (cents: number | undefined) => void
+  /** Máximo real de parcelas retornado pela API para o produto/bump atual. */
+  onMax?: (count: number | undefined) => void
 }
 
-export function Installments({ product, bump, max, value, onChange, onTotal }: Props) {
+function formatRatePct(rate: number) {
+  return rate.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+export function Installments({ product, bump, max, value, onChange, onTotal, onMax }: Props) {
   const [options, setOptions] = useState<Option[]>()
+  const [rates, setRates] = useState<Rates>()
   const [attempt, retry] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     const url = "/api/checkout/installments?product=" + encodeURIComponent(product) + "&bump=" + Number(!!bump)
-    api<{ options: Option[] }>(url, { signal: controller.signal }).then(data => {
-      if (!controller.signal.aborted) setOptions(data.options.filter(o => o.installments <= max))
-    }).catch(() => { if (!controller.signal.aborted) setOptions([]) })
+    api<InstallmentsResponse>(url, { signal: controller.signal }).then(data => {
+      if (controller.signal.aborted) return
+      const filtered = data.options.filter(o => o.installments <= max)
+      setOptions(filtered)
+      if (typeof data.monthlyRatePct === "number" && typeof data.annualRatePct === "number") {
+        setRates({ monthlyRatePct: data.monthlyRatePct, annualRatePct: data.annualRatePct })
+      } else {
+        setRates(undefined)
+      }
+      const apiMax = filtered.length > 0 ? filtered[filtered.length - 1]!.installments : data.maxInstallments
+      onMax?.(apiMax)
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setOptions([])
+        setRates(undefined)
+        onMax?.(undefined)
+      }
+    })
     return () => controller.abort()
-  }, [product, bump, max, attempt])
+  }, [product, bump, max, attempt, onMax])
   const selected = options?.find(o => o.installments === value)
   const total = selected?.totalCents
   useEffect(() => { onTotal?.(total) }, [total, onTotal])
@@ -37,5 +66,10 @@ export function Installments({ product, bump, max, value, onChange, onTotal }: P
       </select>
     </label>
     <p role="status" className="mt-1 text-sm text-muted-foreground">{selected.installments > 1 ? "Total a prazo: " : "Total à vista: "}{formatBRL(selected.totalCents / 100)}</p>
+    {selected.installments > 1 && rates && (
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        Juros de {formatRatePct(rates.monthlyRatePct)}% a.m. ({formatRatePct(rates.annualRatePct)}% a.a.)
+      </p>
+    )}
   </div>
 }

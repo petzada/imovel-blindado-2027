@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { maskCpf, validCpf } from "../PixAutoAddressForm"
 import { Input } from "@/components/ui/input"
+import { isValidFullName } from "../../../shared/customer-validation"
 
 export type Contact = { name?: string; email?: string; taxId?: string }
 
@@ -12,7 +13,10 @@ export function ContactFields({ quiz, initial }: { quiz?: Contact; initial?: Con
   }, [quiz])
   return <div className="grid gap-3 sm:grid-cols-2">
     <label htmlFor="name">Nome completo<Input id="name" name="name" required pattern=".*\S+\s+\S+.*" title="Informe nome e sobrenome" autoComplete="name"
-      value={contact.name ?? ""} onChange={e => setContact({ ...contact, name: e.target.value })} /></label>
+      value={contact.name ?? ""} onChange={e => {
+        setContact({ ...contact, name: e.target.value })
+        e.target.setCustomValidity(isValidFullName(e.target.value) ? "" : "Informe nome e sobrenome.")
+      }} /></label>
     <label>CPF<Input name="taxId" required inputMode="numeric" pattern="[0-9]{3}\.[0-9]{3}\.[0-9]{3}\x2D[0-9]{2}" placeholder="000.000.000-00"
       value={cpf} onChange={e => {
         const value = maskCpf(e.target.value)

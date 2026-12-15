@@ -257,7 +257,7 @@ describe("IB-014 — CRUD /api/portfolio/properties (trava Lite 4 imóveis + iso
 });
 
 describe("IB-010 + IB-012 — Front CARD -> OTO 1-Click SAVED_CARD -> /api/me PRO -> Estornos", () => {
-  it("executa fluxo completo Front CARD+Bump -> OTO 1-Click 12x -> estorno parcial (mantém LITE) -> estorno total (FREE)", async () => {
+  it("executa fluxo completo Front CARD+Bump -> OTO 1-Click 10x -> estorno parcial (mantém LITE) -> estorno total (FREE)", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const { env, sqlite } = setup();
     const app = createApp();
@@ -313,7 +313,7 @@ describe("IB-010 + IB-012 — Front CARD -> OTO 1-Click SAVED_CARD -> /api/me PR
       hasBumpKit: true,
     });
 
-    // Valida regra de parcelamento: 12x bloqueado fora do anual
+    // Valida regra de parcelamento: > 10x bloqueado em todos os planos
     const badInstallments = await app.request(
       "/api/checkout/oto",
       {
@@ -325,14 +325,14 @@ describe("IB-010 + IB-012 — Front CARD -> OTO 1-Click SAVED_CARD -> /api/me PR
         body: JSON.stringify({
           plan: "PRO_SEMI_197",
           paymentMethod: "SAVED_CARD",
-          installments: 12,
+          installments: 11,
         }),
       },
       env
     );
     expect(badInstallments.status).toBe(400);
 
-    // 2. OTO 1-Click SAVED_CARD (PRO_ANNUAL_297, 12x)
+    // 2. OTO 1-Click SAVED_CARD (PRO_ANNUAL_297, 10x)
     const otoRes = await app.request(
       "/api/checkout/oto",
       {
@@ -344,7 +344,7 @@ describe("IB-010 + IB-012 — Front CARD -> OTO 1-Click SAVED_CARD -> /api/me PR
         body: JSON.stringify({
           plan: "PRO_ANNUAL_297",
           paymentMethod: "SAVED_CARD",
-          installments: 12,
+          installments: 10,
         }),
       },
       env
@@ -528,6 +528,7 @@ describe("IB-010 + IB-011 + IB-013 — Front PIX -> Webhook HMAC -> Provisioname
           customer: {
             name: "Ana Pix",
             email: "pix@exemplo.com",
+            taxId: "52998224725",
           },
         }),
       },

@@ -350,6 +350,15 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     };
     const app = createApp({ quizDeps: { fetchImpl: mockFetch } });
 
+    const pendingWaitUntils: Promise<unknown>[] = [];
+    const executionCtx = {
+      waitUntil(promise: Promise<unknown>) {
+        pendingWaitUntils.push(Promise.resolve(promise));
+      },
+      passThroughOnException() {},
+      props: {},
+    } as ExecutionContext;
+
     const post = (body: unknown, cookie?: string) =>
       app.request(
         "/api/quiz/session",
@@ -362,6 +371,7 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
           body: JSON.stringify(body),
         },
         env,
+        executionCtx,
       );
 
     // Etapa 6 direto, sem respostas 1-5 -> 400 e nenhum Lead
@@ -390,7 +400,11 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     const da = (await a.json()) as { leadEventId: string };
     const dbb = (await b.json()) as { leadEventId: string };
     expect(da.leadEventId).toBe(dbb.leadEventId);
-    await new Promise((r) => setTimeout(r, 30));
+    // Drena determinísticamente todas as tarefas agendadas em executionCtx.waitUntil
+    while (pendingWaitUntils.length > 0) {
+      const batch = pendingWaitUntils.splice(0, pendingWaitUntils.length);
+      await Promise.allSettled(batch);
+    }
     expect(capiCalls).toHaveLength(1);
     expect(emailCalls).toHaveLength(1);
   });
@@ -638,6 +652,7 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
           customer: {
             name: "Cliente Cookie",
             email: "cliente.cookie@teste.com",
+            taxId: "52998224725",
           },
         }),
       },
@@ -671,7 +686,11 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
         body: JSON.stringify({
           includeBump: false,
           paymentMethod: "PIX",
-          customer: { name: "Outro", email: "comprador.diferente@teste.com" },
+          customer: {
+            name: "Outro Comprador",
+            email: "comprador.diferente@teste.com",
+            taxId: "52998224725",
+          },
         }),
       },
       env,

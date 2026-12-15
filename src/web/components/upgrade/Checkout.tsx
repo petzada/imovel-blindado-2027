@@ -108,7 +108,7 @@ export function Checkout({ savedCard, kit, paid, busy, setBusy }: Props) {
             <span className="flex items-center gap-2 text-sm"><input type="radio" name="plan" value={id} checked={plan === id}
               onChange={() => { change(); selectPlan(id) }} />{item.label}</span>
             <strong className="ml-auto sm:ml-0">{formatBRL(item.price)}</strong>
-            {item.max === 12 && <span className="text-sm">Até 12x</span>}
+            {item.max === 10 && item.price >= 97 && <span className="text-sm">Até {item.max}x</span>}
           </label>
         })}
       </div>

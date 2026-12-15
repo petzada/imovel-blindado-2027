@@ -112,7 +112,7 @@ function samplePixAutoPayload(overrides: Record<string, unknown> = {}) {
     customer: {
       name: "Ana Proprietario",
       email: "ana.pixauto@exemplo.com",
-      taxId: "123.456.789-01",
+      taxId: "529.982.247-25",
       phone: "11999998888",
     },
     address: {
@@ -383,9 +383,9 @@ describe("IB-024 — Woovi Pix Automático + Webhook RSA-SHA256", () => {
           samplePixAutoPayload({
             plan: "SAAS_ANNUAL_397",
             customer: {
-              name: "Comprador",
+              name: "Comprador Teste",
               email: "vitima@exemplo.com",
-              taxId: "12345678901",
+              taxId: "52998224725",
               phone: "11999998888",
             },
           }),

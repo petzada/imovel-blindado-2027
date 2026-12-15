@@ -4,7 +4,7 @@ import type { Env } from "../env";
 export const DEFAULT_CARD_INSTALLMENT_MONTHLY_RATE_PCT = 2.99;
 
 export const MIN_CARD_INSTALLMENTS = 1;
-export const MAX_CARD_INSTALLMENTS = 12;
+export const MAX_CARD_INSTALLMENTS = 10;
 
 /**
  * Mínimo por parcela exigido pela AbacatePay (R$ 10,00): a cobrança em `n` parcelas
@@ -36,9 +36,21 @@ export function resolveCardInstallmentMonthlyRatePct(
 }
 
 /**
+ * Calcula a taxa anual efetiva composta (% a.a.) a partir da taxa mensal (% a.m.):
+ * `((1 + i)^12 - 1) * 100`, arredondada para 2 casas decimais.
+ */
+export function computeAnnualEffectiveRatePct(monthlyRatePct: number): number {
+  if (!Number.isFinite(monthlyRatePct) || monthlyRatePct < 0) {
+    throw new Error("monthlyRatePct deve ser número finito >= 0");
+  }
+  const annual = ((1 + monthlyRatePct / 100) ** 12 - 1) * 100;
+  return Number(annual.toFixed(2));
+}
+
+/**
  * Calcula uma opção de parcelamento no cartão com juros embutidos:
  * - `1x`: à vista sem juros (`installmentCents = totalCents = baseAmountCents`).
- * - `2x..12x`: tabela Price (`P * (i * (1+i)^n) / ((1+i)^n - 1)`), arredondando
+ * - `2x..10x`: tabela Price (`P * (i * (1+i)^n) / ((1+i)^n - 1)`), arredondando
  *   cada parcela para cima ao centavo (`Math.ceil`) e `totalCents = parcela * n`.
  */
 export function computeInstallmentOption(
@@ -113,7 +125,7 @@ export function resolveCardChargeTotalCents(
 }
 
 /**
- * Gera a tabela completa de parcelas de `1x` até `maxInstallments` (padrão `12x`).
+ * Gera a tabela completa de parcelas de `1x` até `maxInstallments` (padrão `10x`).
  */
 export function buildInstallmentTable(
   baseAmountCents: number,

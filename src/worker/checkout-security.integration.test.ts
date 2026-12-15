@@ -55,7 +55,7 @@ function frontCard(email: string, idempotencyKey?: string) {
     body: JSON.stringify({
       paymentMethod: "CARD",
       cardSingleUseToken: "ctok_single_abc",
-      customer: { name: "Comprador", email },
+      customer: { name: "Comprador Teste", email, taxId: "52998224725" },
     }),
   };
 }
@@ -209,7 +209,11 @@ describe("Checkout — regressões de segurança (revisão IB-010/IB-011/IB-013)
           quizSessionId: "quiz-big",
           paymentMethod: "CARD",
           cardSingleUseToken: "ctok_1",
-          customer: { name: "Quiz", email: "q@exemplo.com" },
+          customer: {
+            name: "Quiz Comprador",
+            email: "q@exemplo.com",
+            taxId: "52998224725",
+          },
         }),
       },
       env
@@ -303,5 +307,297 @@ describe("Checkout — regressões de segurança (revisão IB-010/IB-011/IB-013)
     // Retentativa não é tratada como duplicata.
     const retry = await send();
     expect(retry.status).toBe(500);
+  });
+
+  it("exige CPF válido (dígitos verificadores) e nome completo (mín. 2 palavras) em Front, OTO (com customer), SaaS e Pix Auto", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { env } = setup();
+    const app = createApp();
+
+    // 1. Front: sem CPF, CPF inválido e nome com 1 palavra -> 400 VALIDATION_ERROR
+    for (const customer of [
+      { name: "Ana Silva", email: "a@exemplo.com" },
+      { name: "Ana Silva", email: "a@exemplo.com", taxId: "12345678901" },
+      { name: "Ana Silva", email: "a@exemplo.com", taxId: "11111111111" },
+      { name: "Ana", email: "a@exemplo.com", taxId: "52998224725" },
+    ]) {
+      const res = await app.request(
+        "/api/checkout/front",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            paymentMethod: "PIX",
+            customer,
+          }),
+        },
+        env,
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+    }
+
+    // 2. SaaS: CPF inválido e nome com 1 palavra -> 400 VALIDATION_ERROR
+    for (const customer of [
+      { name: "Carlos Silva", email: "c@exemplo.com", taxId: "00000000000" },
+      { name: "Carlos", email: "c@exemplo.com", taxId: "52998224725" },
+    ]) {
+      const res = await app.request(
+        "/api/checkout/saas",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            plan: "SAAS_ANNUAL_397",
+            method: "PIX",
+            customer,
+          }),
+        },
+        env,
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+    }
+
+    // 3. Pix Auto: CPF inválido e nome com 1 palavra -> 400 VALIDATION_ERROR
+    for (const customer of [
+      { name: "Maria Souza", email: "m@exemplo.com", taxId: "12345678901" },
+      { name: "Maria", email: "m@exemplo.com", taxId: "52998224725" },
+    ]) {
+      const res = await app.request(
+        "/api/checkout/pix-auto",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            plan: "PRO_MONTHLY_39",
+            customer,
+            address: {
+              zipcode: "01310-100",
+              street: "Av. Paulista",
+              number: "1000",
+              neighborhood: "Bela Vista",
+              city: "São Paulo",
+              state: "SP",
+            },
+          }),
+        },
+        env,
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+    }
+
+    // 4. OTO (quando envia customer): CPF inválido ou nome incompleto -> 400 VALIDATION_ERROR
+    const frontOk = await app.request(
+      "/api/checkout/front",
+      frontCard("oto-val@exemplo.com"),
+      env,
+    );
+    expect(frontOk.status).toBe(200);
+    const sessionCookie = cookiesOf(frontOk);
+
+    for (const customer of [
+      { name: "João Silva", email: "oto-val@exemplo.com", taxId: "12345678901" },
+      { name: "João", email: "oto-val@exemplo.com", taxId: "52998224725" },
+    ]) {
+      const res = await app.request(
+        "/api/checkout/oto",
+        {
+          method: "POST",
+          headers: {
+            cookie: sessionCookie,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            plan: "PRO_ANNUAL_297",
+            paymentMethod: "SAVED_CARD",
+            installments: 1,
+            customer,
+          }),
+        },
+        env,
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+    }
+  });
+
+  it("webhook AbacatePay rejeita divergência de valor pago (200 amount_mismatch sem marcar PAID) e aceita valor exato", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { env, sqlite } = setup();
+    const app = createApp();
+
+    // Cria pedido PIX de R$ 97,00 (9700 centavos)
+    const pixRes = await app.request(
+      "/api/checkout/front",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          includeBump: false,
+          paymentMethod: "PIX",
+          customer: {
+            name: "Paula Auditoria",
+            email: "paula.amount@exemplo.com",
+            taxId: "52998224725",
+          },
+        }),
+      },
+      env,
+    );
+    expect(pixRes.status).toBe(200);
+    const { orderId } = (await pixRes.json()) as { orderId: string };
+
+    const sendWebhook = async (payloadObj: Record<string, unknown>) => {
+      const body = JSON.stringify(payloadObj);
+      return app.request(
+        "/api/webhooks/abacatepay?webhookSecret=whsec_test_123",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-webhook-signature": await hmacSha256Base64(
+              body,
+              "whpub_test_456",
+            ),
+          },
+          body,
+        },
+        env,
+      );
+    };
+
+    // 1. Divergência em data.transparent.amount (100 centavos != 9700)
+    const mismatch1 = await sendWebhook({
+      id: "evt_mismatch_1",
+      event: "transparent.completed",
+      data: {
+        transparent: {
+          externalId: orderId,
+          amount: 100,
+        },
+      },
+    });
+    expect(mismatch1.status).toBe(200);
+    expect(await mismatch1.json()).toMatchObject({
+      ok: true,
+      processed: false,
+      reason: "amount_mismatch",
+      orderId,
+    });
+    expect(warnSpy).toHaveBeenCalled();
+
+    // Pedido continua PENDING
+    const orderAfterMismatch = sqlite
+      .prepare("SELECT status FROM orders WHERE id = ?")
+      .get(orderId) as { status: string };
+    expect(orderAfterMismatch.status).toBe("PENDING");
+
+    // 2. Divergência em data.amount (9699 != 9700)
+    const mismatch2 = await sendWebhook({
+      id: "evt_mismatch_2",
+      event: "transparent.completed",
+      data: {
+        externalId: orderId,
+        amount: 9699,
+      },
+    });
+    expect(mismatch2.status).toBe(200);
+    expect(await mismatch2.json()).toMatchObject({
+      processed: false,
+      reason: "amount_mismatch",
+    });
+
+    // 3. Valor bruto exato (amount 9700) -> marca PAID, mesmo com `paidAmount`
+    //    líquido de taxa e `platformFee` (campos ignorados na conferência).
+    const exact = await sendWebhook({
+      id: "evt_exact_1",
+      event: "transparent.completed",
+      data: {
+        transparent: {
+          externalId: orderId,
+          amount: 9700,
+          paidAmount: 9620,
+          platformFee: 80,
+          customerFee: null,
+          status: "PAID",
+        },
+      },
+    });
+    expect(exact.status).toBe(200);
+    expect(await exact.json()).toMatchObject({
+      ok: true,
+      processed: true,
+      orderId,
+    });
+
+    const orderAfterExact = sqlite
+      .prepare("SELECT status FROM orders WHERE id = ?")
+      .get(orderId) as { status: string };
+    expect(orderAfterExact.status).toBe("PAID");
+  });
+
+  it("webhook AbacatePay aceita repasse de taxa (amount - customerFee = pedido) em checkout.completed", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { env, sqlite } = setup();
+    const app = createApp();
+
+    const pixRes = await app.request(
+      "/api/checkout/front",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          includeBump: false,
+          paymentMethod: "PIX",
+          customer: {
+            name: "Rita Repasse",
+            email: "rita.repasse@exemplo.com",
+            taxId: "52998224725",
+          },
+        }),
+      },
+      env,
+    );
+    expect(pixRes.status).toBe(200);
+    const { orderId } = (await pixRes.json()) as { orderId: string };
+
+    const body = JSON.stringify({
+      id: "evt_customer_fee_1",
+      event: "checkout.completed",
+      apiVersion: 2,
+      data: {
+        checkout: {
+          id: "bill_fee_1",
+          externalId: orderId,
+          amount: 10500,
+          paidAmount: 10500,
+          customerFee: 800,
+          platformFee: 300,
+          status: "PAID",
+        },
+      },
+    });
+    const res = await app.request(
+      "/api/webhooks/abacatepay?webhookSecret=whsec_test_123",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-webhook-signature": await hmacSha256Base64(body, "whpub_test_456"),
+        },
+        body,
+      },
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, processed: true, orderId });
+    const row = sqlite
+      .prepare("SELECT status FROM orders WHERE id = ?")
+      .get(orderId) as { status: string };
+    expect(row.status).toBe("PAID");
   });
 });

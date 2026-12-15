@@ -10,7 +10,7 @@ afterEach(() => vi.unstubAllGlobals())
 it("reserva o Pix avulso e as parcelas ao plano anual", () => {
   const render = (plan: string) => renderToStaticMarkup(<MemoryRouter initialEntries={["/saas/checkout?plan=" + plan]}><CheckoutSaas /></MemoryRouter>)
   const annual = render("annual")
-  expect(annual).toContain("Cartão (até 12x)")
+  expect(annual).toContain("Cartão (até 10x)")
   expect(annual).toContain("Pix avulso")
   const monthly = render("monthly")
   expect(monthly).not.toContain("Pix avulso")

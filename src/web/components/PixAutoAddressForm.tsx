@@ -3,6 +3,7 @@ import { useOutletContext } from "react-router-dom"
 import type { PixDetails } from "@/lib/api/pix-auto"
 import type { Me } from "@/lib/api/types"
 import { Input } from "./ui/input"
+import { isValidCpf, isValidFullName } from "../../shared/customer-validation"
 
 const fields = {
   name: ["Nome completo", "name"], email: ["E-mail de acesso", "email"],
@@ -18,19 +19,12 @@ export function maskCpf(value: string) {
   return digits(value).slice(0, 11).replace(/^(\d{3})(\d)/, "$1.$2")
     .replace(/^(\d{3}\.\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2")
 }
-export function validCpf(value: string) {
-  const cpf = digits(value)
-  if (!/^\d{11}$/.test(cpf) || /^(\d)\1+$/.test(cpf)) return false
-  for (const length of [9, 10]) {
-    let sum = 0
-    for (let i = 0; i < length; i++) sum += Number(cpf[i]) * (length + 1 - i)
-    if ((sum * 10 % 11) % 10 !== Number(cpf[length])) return false
-  }
-  return true
-}
+/** Mesma validação de CPF usada no servidor (`src/shared/customer-validation.ts`). */
+export const validCpf = isValidCpf
 
 function validate(key: Field, value: string) {
   if (key !== "complement" && !value.trim()) return "Preencha este campo."
+  if (key === "name" && !isValidFullName(value)) return "Informe nome e sobrenome."
   if (key === "taxId" && !validCpf(value)) return "Confira os dígitos do CPF."
   if (key === "zipcode" && digits(value).length !== 8) return "Informe os oito dígitos do CEP."
   if (key === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) return "Informe um e-mail válido."

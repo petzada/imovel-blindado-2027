@@ -13,7 +13,7 @@ it("pré-preenche o contato do quiz e oferece o kit desmarcado", () => {
   const html = renderToStaticMarkup(<MemoryRouter initialEntries={[{ pathname: "/checkout", state }]}><CheckoutFront /></MemoryRouter>)
   expect(html).toContain('value="ana@example.org"')
   expect(html).toContain('value="Ana"')
-  expect(html).toContain("Cartão (até 12x)")
+  expect(html).toContain("Cartão (até 10x)")
   expect(html).toContain("R$ 47")
   expect(html).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked/)
   expect(html).not.toContain("Pix Automático")
@@ -26,16 +26,16 @@ it("pré-preenche o contato do quiz e oferece o kit desmarcado", () => {
   expect(html).toContain("Visa")
 })
 
-it("oferece 1 clique e até 12 parcelas no anual e 6 no semestral após cartão", () => {
+it("oferece 1 clique e até 10 parcelas no anual e no semestral após cartão", () => {
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => key === "ib:method" ? "CARD" : null })
   const annual = renderToStaticMarkup(<MemoryRouter><OtoOffer /></MemoryRouter>)
   const semi = renderToStaticMarkup(<MemoryRouter><DownsellOffer /></MemoryRouter>)
   expect(annual).toContain("Cartão salvo · 1 clique")
-  expect(annual).toContain("até 12x")
+  expect(annual).toContain("até 10x")
   expect(semi).toContain("Pix Automático (renova sozinho)")
   expect(annual).toContain("Pix Automático (renova sozinho)")
-  expect(semi).toContain("até 6x")
-  expect(semi).not.toContain("até 7x")
+  expect(semi).toContain("até 10x")
+  expect(semi).not.toContain("até 12x")
   expect(semi).toContain("R$ 39,00/mês")
 })
 

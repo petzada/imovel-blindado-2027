@@ -481,6 +481,7 @@ describe("IB-020 — Billing, Auto-Renew e Checkout Bump R$ 47", () => {
           customer: {
             name: "Lucas Billing",
             email: "lucas@exemplo.com",
+            taxId: "52998224725",
           },
         }),
       },
@@ -574,7 +575,7 @@ describe("IB-020 — Billing, Auto-Renew e Checkout Bump R$ 47", () => {
         body: JSON.stringify({
           plan: "PRO_ANNUAL_297",
           paymentMethod: "SAVED_CARD",
-          installments: 12,
+          installments: 10,
         }),
       },
       env
@@ -742,7 +743,11 @@ describe("Ajustes do Orquestrador — Recompra PRO, Estorno recalculado e Rate L
           paymentMethod: "CARD",
           cardSingleUseToken: "ctok_rep_1",
           installments: 1,
-          customer: { name: "Renata Pro", email: "renata@exemplo.com" },
+          customer: {
+            name: "Renata Pro",
+            email: "renata@exemplo.com",
+            taxId: "52998224725",
+          },
         }),
       },
       env

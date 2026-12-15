@@ -20,19 +20,41 @@ export interface WebhookRouteDeps {
   now?: () => number;
 }
 
+function pickNonNegativeInteger(...values: unknown[]): number | null {
+  for (const val of values) {
+    if (typeof val === "number" && Number.isInteger(val) && val >= 0) {
+      return val;
+    }
+  }
+  return null;
+}
+
 /**
- * Extrai `providerChargeId` e `orderId` (externalId/metadata.orderId) do
- * payload do webhook da AbacatePay v2.
+ * Extrai `providerChargeId`, `orderId` (externalId/metadata.orderId) e, quando
+ * presente, o valor bruto cobrado em centavos (`grossAmountCents`) do payload do
+ * webhook da AbacatePay v2.
  *
- * Suposições de payload documentadas:
- * - Eventos chegam no formato `{ id, event, data: { id?, externalId?, metadata?: { orderId? }, transparent?: { id?, externalId?, metadata?: { orderId? } }, billing?: { id?, externalId?, metadata?: { orderId? } } } }`.
- * - Também aceita `eventId` / `type` como aliases defensivos de `id` / `event`.
+ * Payload documentado (docs.abacatepay.com/pages/webhooks/events/transparent e
+ * .../events/checkout): `{ id, event, apiVersion: 2, devMode, data: { transparent | checkout: { id, externalId, amount, paidAmount, customerFee, platformFee, metadata, ... }, customer, payerInformation } }`.
+ * - Valores são inteiros em **centavos** (mesma unidade de `orders.amount_cents`).
+ * - `amount` é o valor **bruto** pago pelo cliente; inclui `customerFee` quando há
+ *   repasse de taxa (`passFeesToCustomer`), por isso `amount - customerFee` também
+ *   é aceito como valor do pedido.
+ * - `platformFee` é a taxa da AbacatePay (não altera o valor cobrado) e
+ *   `paidAmount` não tem semântica documentada (é `null` em `transparent.*`):
+ *   ambos são **ignorados** para não marcar compras legítimas como divergentes.
+ * - Também aceita `data.billing` / campos no próprio `data` e `eventId` / `type`
+ *   como aliases defensivos.
+ * - Se `amount` não vier no payload, `grossAmountCents` é `null` e o
+ *   processamento mantém o comportamento padrão (aceita sem bloquear).
  */
 function extractAbacateOrderRefs(payload: Record<string, unknown>): {
   eventId: string;
   eventType: string;
   providerChargeId: string | null;
   orderId: string | null;
+  grossAmountCents: number | null;
+  customerFeeCents: number;
 } {
   const eventId =
     typeof payload.id === "string"
@@ -50,6 +72,7 @@ function extractAbacateOrderRefs(payload: Record<string, unknown>): {
   const data = (payload.data ?? {}) as Record<string, unknown>;
   const nested =
     (data.transparent as Record<string, unknown> | undefined) ??
+    (data.checkout as Record<string, unknown> | undefined) ??
     (data.billing as Record<string, unknown> | undefined) ??
     data;
 
@@ -74,7 +97,18 @@ function extractAbacateOrderRefs(payload: Record<string, unknown>): {
           ? metadata.orderId.trim()
           : null;
 
-  return { eventId, eventType, providerChargeId, orderId };
+  const grossAmountCents = pickNonNegativeInteger(nested.amount, data.amount);
+  const customerFeeCents =
+    pickNonNegativeInteger(nested.customerFee, data.customerFee) ?? 0;
+
+  return {
+    eventId,
+    eventType,
+    providerChargeId,
+    orderId,
+    grossAmountCents,
+    customerFeeCents,
+  };
 }
 
 function resolveWooviPlanMeta(sub: {
@@ -247,8 +281,14 @@ export function createWebhookRoutes(deps: WebhookRouteDeps = {}) {
       return c.json({ code: "INVALID_PAYLOAD" }, 400);
     }
 
-    const { eventId, eventType, providerChargeId, orderId } =
-      extractAbacateOrderRefs(payload);
+    const {
+      eventId,
+      eventType,
+      providerChargeId,
+      orderId,
+      grossAmountCents,
+      customerFeeCents,
+    } = extractAbacateOrderRefs(payload);
     if (!eventId || !eventType) {
       return c.json({ code: "INVALID_PAYLOAD" }, 400);
     }
@@ -330,6 +370,37 @@ export function createWebhookRoutes(deps: WebhookRouteDeps = {}) {
         eventType === "transparent.completed" ||
         eventType === "checkout.completed"
       ) {
+        // Confere o valor bruto cobrado (`amount`, em centavos) antes de liberar o
+        // pedido. Aceita `amount` igual ao pedido ou `amount - customerFee` (repasse
+        // de taxa). Sem `amount` no payload, mantém o comportamento padrão. Pedido já
+        // PAID (cartão síncrono) não é reavaliado: o evento só reconfirma o pagamento.
+        if (
+          order.status !== "PAID" &&
+          grossAmountCents !== null &&
+          grossAmountCents !== order.amountCents &&
+          grossAmountCents - customerFeeCents !== order.amountCents
+        ) {
+          console.warn(
+            "[webhooks:abacatepay] divergência de valor pago",
+            JSON.stringify({
+              eventId,
+              eventType,
+              orderId: order.id,
+              expectedAmountCents: order.amountCents,
+              receivedAmountCents: grossAmountCents,
+              customerFeeCents,
+            }),
+          );
+          return c.json({
+            ok: true,
+            processed: false,
+            reason: "amount_mismatch",
+            eventId,
+            eventType,
+            orderId: order.id,
+          });
+        }
+
         // Transição atômica PENDING/FAILED -> PAID: só quem efetivamente marca o
         // pedido como pago dispara CAPI (cartão já pago no checkout síncrono não
         // reenviará Purchase).

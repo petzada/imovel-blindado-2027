@@ -7,7 +7,7 @@ Plataforma de inteligência tributária e simulador paramétrico para anfitriõe
 - **Backend & SSR (LPs SEO/GEO):** Hono em **Cloudflare Workers with Static Assets** (deploy único)
 - **Dados & Mídia:** Cloudflare D1 (Drizzle ORM) + Cloudflare R2 (vídeos HLS, `$0` egress) + Cron Triggers (IPCA BCB SGS 433)
 - **Auth & E-mail:** Better Auth (Magic Link via MillionSend + Google OAuth)
-- **Pagamentos & Segurança:** AbacatePay API v2 (R1: Cartão 12x + `cardToken` 1-Click + Pix avulso) + Woovi API v1 (R2: Pix Automático) + Cloudflare Turnstile + Meta CAPI
+- **Pagamentos & Segurança:** AbacatePay API v2 (R1: Cartão até 10x + `cardToken` 1-Click + Pix avulso) + Woovi API v1 (R2: Pix Automático) + Cloudflare Turnstile + Meta CAPI
 
 ## Documentação Master (`blueprint/`)
 

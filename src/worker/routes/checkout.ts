@@ -24,7 +24,14 @@ import {
   timingSafeEqual,
 } from "../lib/crypto";
 import {
+  isValidCpf,
+  isValidFullName,
+  normalizeCpf,
+} from "../../shared/customer-validation";
+import {
   buildInstallmentTable,
+  computeAnnualEffectiveRatePct,
+  MAX_CARD_INSTALLMENTS,
   MIN_INSTALLMENT_CENTS,
   resolveCardChargeTotalCents,
   resolveCardInstallmentMonthlyRatePct,
@@ -48,7 +55,7 @@ import type { AppBindings } from "../middleware/require-auth";
 /**
  * Política de parcelamento no cartão (juros embutidos — tabela Price):
  * - 1x = à vista sem juros (`totalCents = baseAmountCents`).
- * - 2x..12x = fórmula Price com taxa mensal configurável via env
+ * - 2x..10x = fórmula Price com taxa mensal configurável via env
  *   `CARD_INSTALLMENT_MONTHLY_RATE_PCT` (default `2.99` % ao mês), arredondando
  *   cada parcela para cima ao centavo; `totalCents = parcela × n`.
  * - O cliente nunca informa o valor: `GET /api/checkout/installments?product=...&bump=0|1`
@@ -110,7 +117,7 @@ const OTO_PLANS = {
     amountCents: 29700,
     orderKind: "OTO_PRO_ANNUAL",
     cycle: "ANNUALLY",
-    maxInstallments: 12,
+    maxInstallments: MAX_CARD_INSTALLMENTS,
     contentId: "pro_annual",
     description: "ImóvelBlindado 2027 — SaaS Pro Anual",
   },
@@ -118,7 +125,7 @@ const OTO_PLANS = {
     amountCents: 19700,
     orderKind: "DOWNSELL_PRO_SEMI",
     cycle: "SEMIANNUALLY",
-    maxInstallments: 6,
+    maxInstallments: MAX_CARD_INSTALLMENTS,
     contentId: "pro_semi",
     description: "ImóvelBlindado 2027 — SaaS Pro Semestral",
   },
@@ -126,7 +133,7 @@ const OTO_PLANS = {
     amountCents: 3900,
     orderKind: "DOWNSELL_PRO_MONTHLY",
     cycle: "MONTHLY",
-    maxInstallments: 1,
+    maxInstallments: MAX_CARD_INSTALLMENTS,
     contentId: "pro_monthly",
     description: "ImóvelBlindado 2027 — SaaS Pro Mensal",
   },
@@ -140,7 +147,7 @@ export const SAAS_PLANS = {
     orderKind: "SAAS_DIRECT",
     orderKindWithBump: "SAAS_ANNUAL_PLUS_BUMP",
     cycle: "ANNUALLY" as const,
-    maxInstallments: 12,
+    maxInstallments: MAX_CARD_INSTALLMENTS,
     allowsPix: true,
     contentId: "saas_annual",
     description: "ImóvelBlindado 2027 — Plano Pro Anual",
@@ -151,7 +158,7 @@ export const SAAS_PLANS = {
     orderKind: "SAAS_MONTHLY",
     orderKindWithBump: "SAAS_MONTHLY_PLUS_BUMP",
     cycle: "MONTHLY" as const,
-    maxInstallments: 1,
+    maxInstallments: MAX_CARD_INSTALLMENTS,
     allowsPix: false,
     contentId: "saas_monthly",
     description: "ImóvelBlindado 2027 — Plano Pro Mensal",
@@ -169,12 +176,12 @@ export const CHECKOUT_INSTALLMENT_CATALOG = {
   FRONT: {
     baseAmountCents: FRONT_PRICE_CENTS,
     allowsBump: true,
-    maxInstallments: 12,
+    maxInstallments: MAX_CARD_INSTALLMENTS,
   },
   FRONT_LITE: {
     baseAmountCents: FRONT_PRICE_CENTS,
     allowsBump: true,
-    maxInstallments: 12,
+    maxInstallments: MAX_CARD_INSTALLMENTS,
   },
   PRO_ANNUAL_297: {
     baseAmountCents: OTO_PLANS.PRO_ANNUAL_297.amountCents,
@@ -446,17 +453,22 @@ export function createCheckoutRoutes(
     const baseAmountCents =
       item.baseAmountCents + (includeBump ? BUMP_PRICE_CENTS : 0);
     const monthlyRatePct = resolveCardInstallmentMonthlyRatePct(c.env);
+    const annualRatePct = computeAnnualEffectiveRatePct(monthlyRatePct);
     const options = buildInstallmentTable(
       baseAmountCents,
       item.maxInstallments,
       monthlyRatePct,
     );
+    const effectiveMaxInstallments =
+      options.length > 0 ? options[options.length - 1]!.installments : 1;
 
     return c.json({
       product: productKey,
       bump: includeBump,
       baseAmountCents,
-      maxInstallments: item.maxInstallments,
+      maxInstallments: effectiveMaxInstallments,
+      monthlyRatePct,
+      annualRatePct,
       options,
     });
   });
@@ -519,9 +531,11 @@ export function createCheckoutRoutes(
     if (
       !Number.isInteger(installments) ||
       installments < 1 ||
-      installments > 12
+      installments > MAX_CARD_INSTALLMENTS
     ) {
-      issues.push("installments deve ser inteiro entre 1 e 12");
+      issues.push(
+        `installments deve ser inteiro entre 1 e ${MAX_CARD_INSTALLMENTS}`,
+      );
     }
 
     const customerRaw = body.customer as Record<string, unknown> | undefined;
@@ -535,16 +549,20 @@ export function createCheckoutRoutes(
       typeof customerRaw?.phone === "string"
         ? customerRaw.phone.trim()
         : undefined;
-    const customerTaxId =
-      typeof customerRaw?.taxId === "string"
-        ? customerRaw.taxId.trim()
-        : undefined;
+    const customerTaxIdRaw =
+      typeof customerRaw?.taxId === "string" ? customerRaw.taxId.trim() : "";
+    const customerTaxId = normalizeCpf(customerTaxIdRaw);
 
     if (!customerName) {
       issues.push("customer.name é obrigatório");
+    } else if (!isValidFullName(customerName)) {
+      issues.push("customer.name deve conter nome completo (nome e sobrenome)");
     }
     if (!customerEmail || !customerEmail.includes("@")) {
       issues.push("customer.email inválido");
+    }
+    if (!customerTaxIdRaw || !isValidCpf(customerTaxId)) {
+      issues.push("customer.taxId deve ser um CPF válido");
     }
 
     const cardSingleUseToken =
@@ -1014,10 +1032,39 @@ export function createCheckoutRoutes(
         installments > planConfig.maxInstallments
       ) {
         issues.push(
-          planKey === "PRO_ANNUAL_297"
-            ? "installments deve ser inteiro entre 1 e 12 no plano anual"
-            : `Parcelamento máximo para ${planKey} é ${planConfig.maxInstallments}x (12x disponível apenas no plano anual)`,
+          `installments deve ser inteiro entre 1 e ${planConfig.maxInstallments}`,
         );
+      }
+    }
+
+    const otoCustomerRaw =
+      body.customer &&
+      typeof body.customer === "object" &&
+      !Array.isArray(body.customer)
+        ? (body.customer as Record<string, unknown>)
+        : undefined;
+    const otoCustomerName =
+      typeof otoCustomerRaw?.name === "string"
+        ? otoCustomerRaw.name.trim()
+        : "";
+    const otoCustomerTaxIdRaw =
+      typeof otoCustomerRaw?.taxId === "string"
+        ? otoCustomerRaw.taxId.trim()
+        : "";
+    const otoCustomerTaxId = otoCustomerTaxIdRaw
+      ? normalizeCpf(otoCustomerTaxIdRaw)
+      : undefined;
+
+    // Quando o OTO recebe dados de cliente (criação/atualização de pagador na AbacatePay),
+    // exige nome completo (mín. 2 palavras) e CPF válido com dígitos verificadores.
+    if (otoCustomerRaw) {
+      if (!otoCustomerName) {
+        issues.push("customer.name é obrigatório");
+      } else if (!isValidFullName(otoCustomerName)) {
+        issues.push("customer.name deve conter nome completo (nome e sobrenome)");
+      }
+      if (!otoCustomerTaxIdRaw || !isValidCpf(otoCustomerTaxIdRaw)) {
+        issues.push("customer.taxId deve ser um CPF válido");
       }
     }
 
@@ -1179,6 +1226,8 @@ export function createCheckoutRoutes(
 
     const abacatePay = makeAbacatePay(c.env);
 
+    const otoPayerName = otoCustomerName || authUser.name || authUser.email;
+
     if (paymentMethod === "PIX") {
       const pix = await abacatePay.createPixCharge({
         amountCents: planConfig.amountCents,
@@ -1186,8 +1235,9 @@ export function createCheckoutRoutes(
         expiresInSeconds: 900,
         externalId: orderId,
         customer: {
-          name: authUser.name || authUser.email,
+          name: otoPayerName,
           email: authUser.email,
+          ...(otoCustomerTaxId ? { taxId: otoCustomerTaxId } : {}),
         },
         metadata: {
           orderId,
@@ -1231,8 +1281,9 @@ export function createCheckoutRoutes(
         installmentCount: installments,
         passFeesToCustomer: false,
         customer: {
-          name: authUser.name || authUser.email,
+          name: otoPayerName,
           email: authUser.email,
+          ...(otoCustomerTaxId ? { taxId: otoCustomerTaxId } : {}),
         },
         description: planConfig.description,
         externalId: orderId,
@@ -1249,8 +1300,9 @@ export function createCheckoutRoutes(
         installmentCount: installments,
         passFeesToCustomer: false,
         customer: {
-          name: authUser.name || authUser.email,
+          name: otoPayerName,
           email: authUser.email,
+          ...(otoCustomerTaxId ? { taxId: otoCustomerTaxId } : {}),
         },
         description: planConfig.description,
         externalId: orderId,
@@ -1751,12 +1803,16 @@ export function createCheckoutRoutes(
         ? customerRaw.phone.replace(/\D/g, "")
         : "";
 
-    if (!customerName) issues.push("customer.name é obrigatório");
+    if (!customerName) {
+      issues.push("customer.name é obrigatório");
+    } else if (!isValidFullName(customerName)) {
+      issues.push("customer.name deve conter nome completo (nome e sobrenome)");
+    }
     if (!customerEmail || !customerEmail.includes("@")) {
       issues.push("customer.email inválido");
     }
-    if (customerTaxId.length !== 11 && customerTaxId.length !== 14) {
-      issues.push("customer.taxId deve ser um CPF (11 dígitos) ou CNPJ (14 dígitos)");
+    if (!isValidCpf(customerTaxId)) {
+      issues.push("customer.taxId deve ser um CPF válido");
     }
     // Telefone opcional (padrão do checkout: nome, CPF e e-mail); se enviado, precisa ser válido.
     if (
@@ -2142,9 +2198,7 @@ export function createCheckoutRoutes(
         installments > planConfig.maxInstallments
       ) {
         issues.push(
-          planConfig.maxInstallments === 1
-            ? `Parcelamento não permitido para ${planKey} (use 1x)`
-            : `installments deve ser inteiro entre 1 e ${planConfig.maxInstallments}`,
+          `installments deve ser inteiro entre 1 e ${planConfig.maxInstallments}`,
         );
       }
     }
@@ -2160,16 +2214,20 @@ export function createCheckoutRoutes(
       typeof customerRaw?.phone === "string"
         ? customerRaw.phone.trim()
         : undefined;
-    const customerTaxId =
-      typeof customerRaw?.taxId === "string"
-        ? customerRaw.taxId.trim()
-        : undefined;
+    const customerTaxIdRaw =
+      typeof customerRaw?.taxId === "string" ? customerRaw.taxId.trim() : "";
+    const customerTaxId = normalizeCpf(customerTaxIdRaw);
 
     if (!customerName) {
       issues.push("customer.name é obrigatório");
+    } else if (!isValidFullName(customerName)) {
+      issues.push("customer.name deve conter nome completo (nome e sobrenome)");
     }
     if (!customerEmail || !customerEmail.includes("@")) {
       issues.push("customer.email inválido");
+    }
+    if (!customerTaxIdRaw || !isValidCpf(customerTaxId)) {
+      issues.push("customer.taxId deve ser um CPF válido");
     }
 
     const cardSingleUseToken = (
@@ -2242,7 +2300,7 @@ export function createCheckoutRoutes(
       });
     }
 
-    // Cálculo estritamente server-side (juros embutidos Price no cartão para 2x..12x)
+    // Cálculo estritamente server-side (juros embutidos Price no cartão para 2x..10x)
     const baseAmountCents =
       planConfig.amountCents + (includeBump ? BUMP_PRICE_CENTS : 0);
     const monthlyRatePct = resolveCardInstallmentMonthlyRatePct(c.env);

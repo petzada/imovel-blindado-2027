@@ -18,9 +18,9 @@ it("oferece cartão salvo em um clique, respeitando os limites do checkout", () 
   const html = renderToStaticMarkup(<Checkout kit={false} savedCard={{ brand: "Visa", last4: "1234" }}
     paid={vi.fn()} busy={false} setBusy={vi.fn()} />)
   expect(html).toContain("Ativar Pro com 1 clique (cartão final 1234)")
-  expect(html).toContain("até 12x")
+  expect(html).toContain("até 10x")
   expect(html).toContain("Renovação automática")
-  expect(Object.values(plans).map(p => [p.price, p.max])).toEqual([[297, 12], [197, 6], [39, 1]])
+  expect(Object.values(plans).map(p => [p.price, p.max])).toEqual([[297, 10], [197, 10], [39, 10]])
 })
 
 it("inicia pelo Pix sem cartão e não oferece cartão novo ou parcelas no Kit", () => {

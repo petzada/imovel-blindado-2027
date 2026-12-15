@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 import type { FetchLike } from "./millionsend";
 import { isLocalEnvironment } from "./runtime-env";
+import { MAX_CARD_INSTALLMENTS } from "./installments";
 
 export const ABACATEPAY_API_BASE_URL = "https://api.abacatepay.com";
 
@@ -181,10 +182,10 @@ export function createAbacatePayClient(
       if (
         !Number.isInteger(input.installmentCount) ||
         input.installmentCount < 1 ||
-        input.installmentCount > 12
+        input.installmentCount > MAX_CARD_INSTALLMENTS
       ) {
         throw new Error(
-          "AbacatePay: installmentCount deve ser inteiro entre 1 e 12."
+          `AbacatePay: installmentCount deve ser inteiro entre 1 e ${MAX_CARD_INSTALLMENTS}.`
         );
       }
 
