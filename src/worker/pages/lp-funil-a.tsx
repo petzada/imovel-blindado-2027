@@ -1,49 +1,116 @@
 /** @jsxRuntime automatic @jsxImportSource hono/jsx */
 import { raw } from "hono/html"
 
-const title = "ImóvelBlindado 2027 | Guia e simulador para locadores"
-const description = "Descubra o impacto da reforma tributária no Airbnb e compare PF, Holding e locações acima de 90 dias."
+const title = "ImóvelBlindado 2027 | Diagnóstico gratuito da reforma no seu aluguel"
+const description =
+  "Descubra em 45 segundos se os novos impostos de 2027 (IBS e CBS) podem atingir seus aluguéis de temporada ou longa duração e o que conferir antes de renovar um contrato."
+
 const faq = [
   [
-    "Substitui meu contador?",
-    "Não. Ele é sua ferramenta de pré-decisão e educação matemática baseada na LC 214/2025 e Lei 15.270/2025 para você chegar na reunião com seu contador com números exatos na mão e não tomar decisões no escuro."
+    "O diagnóstico pede e-mail ou cartão?",
+    "Não. Você responde 5 perguntas rápidas e vê o diagnóstico completo na hora, sem cadastrar e-mail nem cartão.",
   ],
   [
-    "Funciona no celular?",
-    "Sim. 100% Web App responsivo, nada de planilha de Excel travada."
+    "Substitui meu contador ou advogado?",
+    "Não. É uma ferramenta educacional e de simulação paramétrica baseada na LC 214/2025 e Lei 15.270/2025 para apoiar sua conversa com um profissional registrado no CRC ou na OAB.",
   ],
   [
-    "Garantia:",
-    "7 dias incondicionais. Se você abrir o Web App e o Guia e achar que não pagou 10x o valor em clareza, devolvemos 100% no Pix/Cartão."
-  ]
+    "Funciona para Airbnb, temporada e aluguel mensal?",
+    "Sim. O diagnóstico compara locações de até 90 dias (regra de hotelaria, 6,30% em 2027) e contratos de 91 dias ou mais (3,15% com redutor social), além de carteiras mistas e PJ.",
+  ],
 ] as const
 
 const css = `
+:root{--paper:#FAF9F6;--ink:#111827;--pine:#0F5132;--jade:#0D6B53;--quiet:#53635e;--line:#dce3dd;--mint:#e7f2eb;--amber:#935218;--white:#fff;--serif:Georgia,'Times New Roman',serif;--sans:'Segoe UI',system-ui,-apple-system,sans-serif;--radius:18px;--shadow:0 8px 30px #182f2510}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.5 system-ui,"Segoe UI",sans-serif;color:#14283d;background:#f6f8fa}
-header,section,footer{max-width:1080px;margin:auto;padding:24px 16px}
-header{display:flex;align-items:center;gap:8px;font-size:20px;color:#143b59}
-header small{margin-left:auto}
-.hero{background:white;border-block:1px solid #d5dfe6}
-h1,h2{font-size:24px;line-height:1.3;font-weight:600;letter-spacing:-.02em;margin:16px 0;text-wrap:balance}
-h2{font-size:21px;margin-top:0}
-p,li{max-width:65ch}
-.tag{font-weight:700;color:#006960;font-size:14px;letter-spacing:.04em}
-a{display:inline-block;background:#143b59;border-radius:8px;color:white;padding:16px;text-align:center;font-weight:600;text-decoration:none}
-a:hover{background:#092a44}
-:focus-visible{outline:3px solid #006960;outline-offset:3px}
-small,footer{display:block;font-size:14px;color:#46596c}
-small{padding:8px 0}
-ul,ol{padding-left:24px}
-li{padding:8px 0 8px 4px}
-li::marker{color:#006960;font-weight:bold}
-.offer,details{background:white;border:1px solid #d5dfe6;border-radius:12px;padding:16px;margin-bottom:8px}
-summary{cursor:pointer;font-weight:600;min-height:44px;padding-block:10px}
-summary:hover{color:#006960}
-aside{border-left:4px solid #674821;padding:16px;background:#f6efe2}
-@media(min-width:640px){section,footer{padding:32px 24px}header{padding:16px 24px}h1{font-size:32px}h2{font-size:24px}}
-@media(min-width:1024px){.split{display:grid;grid-template-columns:1.25fr 1fr;gap:48px;align-items:center}.hero section{padding-block:48px}ol{display:grid;grid-template-columns:1fr 1fr;column-gap:48px}}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+svg{display:block;flex-shrink:0}
+a{text-decoration:none}
+:focus-visible{outline:3px solid #ce8f34;outline-offset:3px}
+.wrap{width:min(100% - 40px,1120px);margin-inline:auto}
+.spread,.row,.brand,.tag,.seal,.btn{display:flex;align-items:center;gap:9px}
+.spread{justify-content:space-between}
+header{border-bottom:1px solid var(--line)}
+header .wrap{height:68px}
+.brand{gap:8px;font-weight:500;letter-spacing:-.04em;font-size:19px;color:var(--pine)}
+.brand svg{width:29px;height:32px}
+.brand b{font-weight:750}
+.brand small{font-weight:600;border-left:1px solid #bcc9bf;padding-left:9px;letter-spacing:.02em;font-size:13px;color:var(--quiet)}
+.seal{font-size:13px;color:var(--quiet);gap:6px}
+.seal svg{width:16px;height:16px}
+main{padding-block:34px 48px}
+.stack{display:grid;align-content:start;gap:18px;min-width:0}
+.tight{gap:10px}
+.hero{display:grid;gap:28px;align-items:center}
+.tag{font-size:11px;letter-spacing:.13em;font-weight:700;color:var(--jade);text-transform:uppercase;gap:10px}
+.tag:before{content:'';width:24px;height:2px;background:currentColor}
+h1,p,figure{margin:0}
+h1{font:normal clamp(36px,9vw,60px)/1.05 var(--serif);letter-spacing:-.04em;text-wrap:balance;color:var(--ink)}
+h1 em{color:var(--jade);font-style:italic;font-weight:400}
+p{color:var(--quiet);line-height:1.58;max-width:44ch;text-wrap:pretty}
+small{font-size:13px;color:var(--quiet);line-height:1.5}
+strong{font-weight:650;color:var(--ink)}
+.btn{background:var(--pine);color:var(--white);justify-content:center;padding:16px 20px;min-height:56px;border-radius:11px;line-height:1.35;width:100%;font-size:16px;font-weight:600;gap:12px;transition:background .15s,transform .15s}
+.btn:hover{background:var(--jade)}
+.btn:active{transform:scale(.988)}
+.btn svg{width:20px;height:20px}
+.meta{justify-content:center;flex-wrap:wrap;gap:6px;text-align:center}
+.meta svg{width:16px;height:16px}
+.panel{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
+.art{background:#f1f6ee;width:100%;height:auto;display:block}
+.proof{padding:18px 20px 20px}
+.proof .spread{font-size:13px;color:var(--quiet);font-weight:600}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.rate{display:grid;gap:3px;min-width:0}
+.rate+.rate{border-left:1px solid var(--line);padding-left:14px}
+.rate b{font-size:clamp(28px,7vw,38px);letter-spacing:-.045em;line-height:1.18;color:var(--jade);font-weight:650}
+.rate:first-child b{color:var(--amber)}
+.rate svg{width:100%;height:5px;margin-top:5px}
+footer{border-top:1px solid var(--line);padding:20px 0 32px;font-size:12px;color:#62706b;line-height:1.6}
+footer p{max-width:110ch;font-size:12px;color:#62706b}
+@media(max-width:450px){.seal span{display:none}}
+@media(min-width:640px){header .wrap{height:78px}.brand{font-size:21px}.wrap{width:min(100% - 72px,1120px)}main{padding-block:52px 72px}.hero p{font-size:18px}.cta{max-width:390px}.proof{padding:22px 26px}.rate+.rate{padding-left:22px}}
+@media(min-width:960px){.hero{grid-template-columns:1.06fr 1fr;gap:clamp(40px,6vw,84px);padding-block:28px 40px}.btn{font-size:17px;min-height:60px}}
 `
+
+function architectureSvg() {
+  const repeat = (n: number, fn: (i: number) => string) =>
+    Array.from({ length: n }, (_, i) => fn(i)).join("")
+  const tree = (x: number, y: number, s: number) =>
+    `<g transform="translate(${x} ${y}) scale(${s})" stroke="#386c59" stroke-width="1.2"><path d="M0 0v-74m0 47-16-17M0-18l12-15" stroke-width="2"/><path fill="#c9dfcb" d="M-2-23C-27-22-28-49-19-54Q-23-65-14-72C-12-98 8-98 11-76Q21-71 18-58C34-42 19-20-2-23Z"/><path fill="url(#hatch)" d="M-4-24Q19-46 1-90Q15-83 11-76Q21-71 18-58C34-42 19-20-4-24Z"/><path d="M0 0v-65m0 24-10-13M0-31l11-16" fill="none"/></g>`
+
+  return `<svg class="art" viewBox="0 0 500 265" role="img" aria-label="Ilustração de um edifício residencial com varandas e árvores">
+<defs><pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 4 4 0" stroke="#4c8069" stroke-width=".7"/></pattern>
+<pattern id="windows" width="10" height="14" patternUnits="userSpaceOnUse"><path d="M2 3h4v7H2z" fill="#ccdfd4"/></pattern></defs>
+<path fill="#f1f6ee" d="M0 0h500v265H0z"/><circle cx="362" cy="106" r="70" fill="#f3d6a6"/>
+<g fill="none" stroke="#abc6b6"><path d="M22 88h124M52 81h49M365 60h101m-80-6h49M421 121h66M16 221h463"/><path d="M66 55q5-4 10 1 2-6 9-6m5-15q5-4 10 1 2-6 9-6m-2 32q5-4 10 1 2-6 9-6" stroke="#467d65"/>
+${([[0, 171, 48], [52, 145, 42], [98, 189, 52], [348, 175, 39], [398, 142, 39], [443, 178, 61]] as const)
+  .map(([x, y, w]) => `<rect x="${x}" y="${y}" width="${w}" height="${240 - y}" fill="url(#windows)"/>`)
+  .join("")}</g>
+<g stroke="#225642" stroke-linejoin="round" stroke-width="1.35"><path fill="#a5c5b3" d="M128 239V94l75-28 59 21v152z"/>
+<path fill="url(#hatch)" d="M128 239V94l42-15v160z"/>
+<path fill="#fcfcf4" d="M169 239V62l108-38 75 33v182z"/>
+<path fill="#c1d9c9" d="M277 24v215h75V57Z"/><path fill="url(#hatch)" d="M277 24v215h13V30z"/>
+<path d="M158 64 277 21l82 35v7l-82-34-119 42Z" fill="#fdfdf6"/><path d="M277 21v8"/>
+${repeat(
+  5,
+  (i) => `<g transform="translate(0 ${i * 33})">${repeat(
+    4,
+    (j) =>
+      `<path fill="#255b4c" d="M${180 + j * 21} ${69 - j * 6.7 + i * 2}l15 -5v22l-15 5z"/><path stroke="#adcebb" d="M${187 + j * 21} ${68 - j * 6.7 + i * 2}v20"/>`,
+  )}
+<path fill="#d2e3d9" d="M156 ${86 + i * 2}l122 -36 22 9v13l-22-9-122 36Z"/>
+<path fill="#fffffa" d="M154 ${99 + i * 2}l124 -36 25 10v6l-25-10-124 36Z"/>
+<path fill="none" d="M278 50v19M164 ${87 + i * 2}l113-33"/>
+${repeat(10, (j) => `<path d="M${166 + j * 11} ${84 - j * 3.2 + i * 2}v12" stroke-width=".8"/>`)}
+<path fill="#215846" d="M308 51l13 5v22l-13-5zm20 8 13 5v22l-13-5z"/><path fill="#709985" d="M137 103l12-4v22l-12 4z"/>
+</g>`,
+)}
+<path fill="#fafaf3" d="M126 233h228v10H126Z"/><path fill="#2e6350" d="M241 206l35-6v43h-35ZM184 224l37-9v28h-37Z"/><path stroke="#d4e4d9" d="M259 205v37m-55-20v20"/>
+<path d="M19 243h464M81 249h320M130 255h116" stroke="#709985"/></g>
+${tree(58, 242, 0.87)}${tree(102, 243, 1.39)}${tree(136, 243, 0.74)}${tree(357, 243, 0.82)}${tree(390, 243, 1.27)}${tree(438, 243, 0.7)}
+</svg>`
+}
 
 function tracking(pixel?: string) {
   return `
@@ -76,86 +143,153 @@ export function renderLpFunilA({
   metaPixelId,
   nonce,
 }: {
-  origin: string;
-  metaPixelId?: string;
-  nonce?: string;
+  origin: string
+  metaPixelId?: string
+  nonce?: string
 }) {
   const url = new URL("/", origin).href
   const schemas = [
-    { "@context": "https://schema.org", "@type": "Course", name: title, description, url,
-      provider: { "@type": "Organization", name: "ImóvelBlindado", url } },
-    { "@context": "https://schema.org", "@type": "FAQPage",
-      mainEntity: faq.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) },
+    {
+      "@context": "https://schema.org",
+      "@type": "Course",
+      name: title,
+      description,
+      url,
+      provider: { "@type": "Organization", name: "ImóvelBlindado", url },
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: faq.map(([name, text]) => ({
+        "@type": "Question",
+        name,
+        acceptedAnswer: { "@type": "Answer", text },
+      })),
+    },
   ]
-  const cta = <a href="/quiz">LIBERAR MEU ACESSO VITALÍCIO POR R$ 97,00</a>
-  const page = <html lang="pt-BR">
-    <head>
-      <meta charset="utf-8" />
-      <meta name="viewport" content="width=device-width,initial-scale=1" />
-      <title>{title}</title>
-      <meta name="description" content={description} />
-      <link rel="canonical" href={url} />
-      <meta property="og:title" content={title} />
-      <meta property="og:description" content={description} />
-      <meta property="og:image" content={url + "og/funil-a.png"} />
-      <meta property="og:url" content={url} />
-      {schemas.map(schema => <script type="application/ld+json">{raw(JSON.stringify(schema).replaceAll("<", "\\u003c"))}</script>)}
-      <style>{raw(css)}</style>
-    </head>
-    <body>
-      <header>
-        <svg aria-hidden="true" width="28" height="32" viewBox="0 0 32 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">
-          <path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" />
-          <path d="m8 16 8-7 8 7M11 14v8h10v-8M16 22v-5" />
-        </svg>
-        <span>Imóvel<strong>Blindado</strong></span><small>2027</small>
-      </header>
-      <main>
-        <div class="hero"><section class="split">
-          <div><div class="tag">REFORMA TRIBUTÁRIA 2027 • SHORT-STAY, AIRBNB & LOCADORES PF</div>
-            <h1>A partir de 1º de janeiro de 2027, o Airbnb paga o DOBRO de CBS/IBS do aluguel comum — e abrir uma Holding no susto pode fazer você perder mais de R$ 100.000,00.</h1>
+
+  const page = (
+    <html lang="pt-BR">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>{title}</title>
+        <meta name="description" content={description} />
+        <link rel="canonical" href={url} />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        <meta property="og:image" content={url + "og/funil-a.png"} />
+        <meta property="og:url" content={url} />
+        {schemas.map((schema) => (
+          <script type="application/ld+json">
+            {raw(JSON.stringify(schema).replaceAll("<", "\\u003c"))}
+          </script>
+        ))}
+        <style>{raw(css)}</style>
+      </head>
+      <body>
+        <header>
+          <div class="wrap spread">
+            <a class="brand" href="/">
+              <svg viewBox="0 0 36 40" fill="none" aria-hidden="true">
+                <path d="M18 2 33 8v11q0 11-15 19Q3 30 3 19V8Z" fill="currentColor" />
+                <path
+                  d="m9 19 9-8 9 8M12 17v9h12v-9M18 25v-6"
+                  stroke="#fff"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>
+                Imóvel<b>Blindado</b>
+              </span>
+              <small>2027</small>
+            </a>
+            <div class="seal" aria-label="Simulação privada">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+              </svg>
+              <span>Simulação privada</span>
+            </div>
           </div>
-          <div><p>Acesse agora o Guia Interativo ImóvelBlindado 2027 + Web App Simulador (Licença Lite Vitalícia) e descubra em 10 minutos, com matemática exata da LC 214/2025 e da Lei 15.270/2025, qual o seu imposto real em 2027 e como blindar sua margem antes da virada.</p>
-            {cta}<small>(Acesso imediato no navegador • Sem Excel quebrado • Garantia de 7 dias)</small>
+        </header>
+
+        <main class="wrap">
+          <section class="hero">
+            <div class="stack">
+              <div class="tag">Reforma tributária · 2027</div>
+              <h1>
+                Como a reforma muda o imposto do <em>seu aluguel?</em>
+              </h1>
+              <p>
+                Descubra se os novos impostos podem atingir seus aluguéis e o que vale conferir antes
+                de renovar um contrato.
+              </p>
+              <div class="stack tight cta">
+                <a class="btn" href="/quiz">
+                  Iniciar diagnóstico gratuito
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 12h16m-7-7 7 7-7 7" />
+                  </svg>
+                </a>
+                <small class="row meta">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l4 2" />
+                  </svg>
+                  5 perguntas · cerca de 45 segundos · sem pedir e-mail
+                </small>
+              </div>
+            </div>
+
+            <figure class="panel">
+              {raw(architectureSvg())}
+              <figcaption class="proof stack tight">
+                <div class="spread">
+                  <strong>Aluguel residencial</strong>
+                  <span>IBS + CBS · 2027</span>
+                </div>
+                <div class="duo">
+                  <div class="rate">
+                    <small>Até 90 dias</small>
+                    <b>6,30%</b>
+                    <svg aria-hidden="true" viewBox="0 0 100 5" preserveAspectRatio="none">
+                      <rect width="100" height="5" rx="2" fill="#edf0ec" />
+                      <rect width="100" height="5" rx="2" fill="#bc7842" />
+                    </svg>
+                  </div>
+                  <div class="rate">
+                    <small>91 dias ou mais</small>
+                    <b>3,15%</b>
+                    <svg aria-hidden="true" viewBox="0 0 100 5" preserveAspectRatio="none">
+                      <rect width="100" height="5" rx="2" fill="#edf0ec" />
+                      <rect width="50" height="5" rx="2" fill="#0D6B53" />
+                    </svg>
+                  </div>
+                </div>
+                <small>
+                  Alíquotas simuladas para contribuintes do regime regular, antes de redutores e créditos.
+                </small>
+              </figcaption>
+            </figure>
+          </section>
+        </main>
+
+        <footer>
+          <div class="wrap">
+            <p>
+              O ImóvelBlindado 2027 é uma plataforma educacional e de simulação matemática paramétrica
+              baseada na legislação pública vigente (LC nº 214/2025, LC nº 227/2026, Lei nº 15.270/2025
+              e IN RFB nº 1.500/2014). Os resultados não constituem parecer jurídico, consultoria
+              tributária individualizada nem substituem a apuração oficial realizada por contador
+              registrado no CRC ou advogado tributarista registrado na OAB.
+            </p>
           </div>
-        </section></div>
-        <section>
-          <h2>Os 4 Choques que Ninguém Explicou para Quem Aluga por Temporada</h2>
-          <ol>
-          <li><strong>Regra dos 90 dias (Art. 253):</strong> locações por temporada de até 90 dias ininterruptos usam 60% da alíquota padrão (<strong>6,30%</strong> em 2027 → <strong>~16,50%</strong> em 2033) e <strong>perdem o Redutor Social</strong> de ~R$ 653,00/mês por imóvel.</li>
-          <li><strong>O Duplo Golpe da Taxa de Limpeza:</strong> tudo o que o hóspede paga (diária + limpeza) soma para estourar o gatilho PF (<strong>4+ imóveis e &gt; R$ 240.000,00 + IPCA ≈ R$ 261.000,00</strong>) e entra no Carnê-Leão — mas a diarista avulsa <strong>não deduz</strong> no Carnê-Leão PF.</li>
-          <li><strong>A Falsa Promessa da Holding Patrimonial:</strong> na PJ você paga CBS/IBS <strong>desde o 1º imóvel</strong> (mesmo tendo só 2 ou 3!), paga ITBI na integralização (Tema 796 STF) e agora entra na <strong>Lei 15.270/2025</strong> (10% de IRRF se sacar &gt; R$ 50.000,00/mês + IRPFM acima de R$ 600.000,00/ano). Quem tem 3 studios na PF pode <strong>perder dinheiro</strong> abrindo Holding!</li>
-          <li><strong>O Gatilho Oculto dos +20% (Art. 251 §2º):</strong> mesmo sem ter estourado em 2026, se você passar de ~R$ 313.000,00 com 4+ imóveis <strong>durante 2027</strong>, vira contribuinte imediatamente no próprio ano (com CNPJ Técnico + NFS-e Nacional).</li>
-          </ol>
-        </section>
-        <section class="split">
-          <div class="offer">
-            <h2>O Que Você Recebe Hoje por R$ 97,00 (Pagamento Único, Acesso Vitalício)</h2>
-            <ul>
-          <li><strong>Web App ImóvelBlindado Lite (Vitalício — sem Excel/planilha):</strong> cadastre até <strong>4 imóveis</strong>, rode o diagnóstico completo do gatilho PF 2027, simule <strong>PF × Holding 2027 básico</strong> e teste o <strong>Simulador 90d vs. 91d</strong> (veja o impacto de migrar 1 unidade para média duração).</li>
-          <li><strong>Guia Interativo em 6 Módulos Diretos (MDX com Tabelas, Exemplos Reais + Vídeo-Tour Guiado + Atualizações em Vídeo Inclusas):</strong> sem enrolação jurídica — tudo sobre Regra dos 90 dias, Taxa de Limpeza, Carnê-Leão, Holding pós-Lei 15.270, CNPJ Técnico e CIB.</li>
-          <li><strong>Acesso imediato sem burocracia:</strong> pagou no Pix ou Cartão, entra automaticamente já logado com os dados do seu quiz carregados.</li>
-            </ul>
-            {cta}
-          </div>
-          <aside>
-            <p class="tag">Opcional no checkout</p>
-            <h2>SIM! Quero adicionar o Kit Blindagem Carnê-Leão Airbnb + Cláusulas de Contrato &gt; 90 Dias por apenas + R$ 47,00 (de R$ 147,00)</h2>
-            <ul>
-          <li><strong>Checklist Verde/Amarelo/Vermelho de Deduções no Carnê-Leão (DARF 0190):</strong> saiba exatamente quais comprovantes guardar (IPTU, condomínio, comissão Airbnb, contas) e o que nunca lançar para evitar malha fina.</li>
-          <li><strong>Guia Visual do Extrato Airbnb/Booking:</strong> como separar diária, limpeza e comissão em 5 minutos.</li>
-          <li><strong>Minuta Comentada de Cláusulas para Média Duração (&gt; 90 dias):</strong> cláusulas de prazo ininterrupto e segregação expressa de IPTU/condomínio (Art. 255 §2º) para levar ao seu advogado.</li>
-            </ul>
-          </aside>
-        </section>
-        <section>
-          <h2>Perguntas frequentes</h2>
-          {faq.map(([question, answer]) => <details><summary>{question}</summary><p>{answer}</p></details>)}
-        </section>
-      </main>
-      <footer>Simulação educacional. As estimativas não garantem economia nem substituem a apuração oficial por contador registrado no CRC ou parecer de advogado registrado na OAB.</footer>
-      <script nonce={nonce || undefined}>{raw(tracking(metaPixelId?.trim()))}</script>
-    </body>
-  </html>
+        </footer>
+
+        <script nonce={nonce || undefined}>{raw(tracking(metaPixelId?.trim()))}</script>
+      </body>
+    </html>
+  )
+
   return "<!doctype html>" + page.toString()
 }

@@ -327,6 +327,89 @@ describe("M4 Core — IB-021 (Quiz) e IB-023 (Lifecycle Emails + Unsubscribe)", 
     expect(getBody.answers.propertyRange).toBe("4_6");
   });
 
+  it("IB-021: etapa 5 com todas as respostas conclui o diagnóstico imediatamente sem e-mail e sem Turnstile", async () => {
+    const { env, sqlite } = setup();
+    openDbs.push(sqlite);
+    const strictEnv = {
+      ...env,
+      TURNSTILE_SECRET_KEY: "test-turnstile-secret-should-not-block-step-5",
+    };
+
+    const capiCalls: unknown[] = [];
+    const emailCalls: unknown[] = [];
+    const mockFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      if (url.includes("millionsend.com")) {
+        emailCalls.push(init?.body);
+      } else {
+        capiCalls.push(init?.body);
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+    const app = createApp({ quizDeps: { fetchImpl: mockFetch } });
+
+    const r5 = await app.request(
+      "/api/quiz/session",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          step: 5,
+          answers: {
+            propertyRange: "4_6",
+            annualRevenueRange: "260K_TO_400K",
+            rentalProfile: "SHORT_STAY",
+            otherIncomeRange: "ABOVE_7350",
+            declarationStatus: "NOT_STRUCTURED",
+          },
+        }),
+      },
+      strictEnv,
+    );
+    expect(r5.status).toBe(200);
+    const d5 = (await r5.json()) as {
+      quizSessionId: string;
+      step: number;
+      completed: boolean;
+      leadEventId: string | null;
+      preDiagnosis: {
+        pfTrigger: { status: string; isPfTaxpayerIbsCbs: boolean };
+        estimatedIbsCbs: { year2027Annual: number; year2033Annual: number };
+      } | null;
+    };
+    expect(d5.step).toBe(5);
+    expect(d5.completed).toBe(true);
+    expect(d5.leadEventId).toBeNull();
+    expect(d5.preDiagnosis).not.toBeNull();
+    expect(d5.preDiagnosis!.pfTrigger.status).toBe("RED");
+    expect(d5.preDiagnosis!.estimatedIbsCbs.year2027Annual).toBeGreaterThan(0);
+
+    // Nenhum e-mail ou CAPI Lead disparado quando o quiz termina sem coleta de e-mail
+    await new Promise((r) => setTimeout(r, 30));
+    expect(capiCalls).toHaveLength(0);
+    expect(emailCalls).toHaveLength(0);
+
+    // GET /api/quiz/session devolve o diagnóstico salvo mesmo com leadEventId null
+    const cookieHeader = extractCookies(r5);
+    const getRes = await app.request(
+      "/api/quiz/session",
+      { headers: { Cookie: cookieHeader } },
+      strictEnv,
+    );
+    expect(getRes.status).toBe(200);
+    const getBody = (await getRes.json()) as {
+      completed: boolean;
+      leadEventId: string | null;
+      preDiagnosis: { pfTrigger: { status: string } } | null;
+    };
+    expect(getBody.completed).toBe(true);
+    expect(getBody.leadEventId).toBeNull();
+    expect(getBody.preDiagnosis?.pfTrigger.status).toBe("RED");
+  });
+
   it("IB-021: etapa 6 exige respostas 1-5 e dois POSTs simultâneos da etapa 6 geram só 1 Lead", async () => {
     const { env, sqlite } = setup();
     openDbs.push(sqlite);

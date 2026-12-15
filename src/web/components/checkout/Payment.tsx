@@ -143,55 +143,133 @@ export function Payment({ children, plan, bump = false, decline }: Props) {
   }
 
   const summaryPlan = pix?.plan ?? plan
-  const summary = <p role="status" className="flex flex-wrap items-baseline justify-between gap-2 border-t pt-3">
-    <strong>{summaryPlan ? "Pro " + plans[summaryPlan].label : installments > 1 ? "Preço à vista" : "Total"}</strong>
-    <strong className="text-2xl text-primary">{formatBRL(pix?.price ?? price)}{summaryPlan && (!saas || (pix?.price ?? price) === plans[summaryPlan].price) && "/" + plans[summaryPlan].period}</strong>
-  </p>
-  if (pix) return <section className="grid min-w-0 gap-4">{summary}
-    <PixPayment pix={pix} paid={complete} reset={() => { save(pix.scope, ""); save(pixKey, ""); setPix(undefined) }} />
-  </section>
-
-  if (automatic && plan) return <Suspense fallback={<p role="status">Carregando Pix Automático…</p>}>
-    <PixAutoCheckout initial={payer} plan={plan} busy={busy} setBusy={setBusy} back={() => setAutomatic(false)} />
-  </Suspense>
-
-  const installmentPicker = max > 1 && <Installments key={price} product={plan ?? "FRONT"} bump={bump}
-    max={max} value={installments} onChange={setInstallments} onTotal={setCardTotal} onMax={setApiMax} />
-  return <form className="grid min-w-0 gap-4" onSubmit={submit}>
-    <fieldset disabled={busy} className="grid min-w-0 gap-4">
-      {children}
+  const summary = (
+    <p role="status" className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-[#dce3dd] bg-[#faf9f6] px-4 py-3">
+      <strong className="text-sm font-semibold text-[#111827]">
+        {summaryPlan ? "Pro " + plans[summaryPlan].label : installments > 1 ? "Preço à vista" : "Total"}
+      </strong>
+      <strong className="text-2xl font-semibold tracking-tight text-[#0F5132]">
+        {formatBRL(pix?.price ?? price)}
+        {summaryPlan && (!saas || (pix?.price ?? price) === plans[summaryPlan].price) && "/" + plans[summaryPlan].period}
+      </strong>
+    </p>
+  )
+  if (pix) return (
+    <section className="grid min-w-0 gap-4">
       {summary}
-      <ContactFields quiz={quiz} initial={payer ?? { name: state?.name, email: state?.email ?? (saas ? read("ib:express-email") : undefined) }} />
-      {saas && bump && <p>O kit é cobrado só uma vez. Desmarque o kit para usar Pix Automático.</p>}
-      {plan && <Button disabled={saas && bump} variant="outline" onClick={event => {
-        const fields = new FormData(event.currentTarget.form!)
-        setPayer({ name: String(fields.get("name")), email: String(fields.get("email")), taxId: String(fields.get("taxId")) })
-        setVerification("")
-        setAutomatic(true)
-      }}>
-        Pix Automático (renova sozinho)
-      </Button>}
-      <Tabs value={method} onValueChange={value => { setMethod(value as Method); setInstallments(1); setError("") }}>
-        <TabsList aria-label="Forma de pagamento">
-          {saved && <TabsTrigger value="SAVED_CARD">Cartão salvo · 1 clique</TabsTrigger>}
-          {!monthly && <TabsTrigger value="PIX">Pix</TabsTrigger>}
-          <TabsTrigger value="NEW_CARD">{monthly ? "Cartão" : guest ? `Cartão (até ${effectiveMax}x)` : "Cartão novo"}</TabsTrigger>
-        </TabsList>
-        <TabsContent value="PIX">Pague à vista pelo QR Code ou Pix Copia e Cola.{plan && " Pix avulso, sem renovação automática."}</TabsContent>
-        {saved && <TabsContent value="SAVED_CARD" className="grid gap-3">Use o mesmo cartão da compra do Lite com 1 clique.{method === "SAVED_CARD" && installmentPicker}</TabsContent>}
-        <TabsContent value="NEW_CARD" className="grid gap-3">{method === "NEW_CARD" && installmentPicker}
-          <CardForm amount={cardTotal ?? price * 100} ready={ready} /></TabsContent>
-      </Tabs>
-      {plan && method !== "PIX" && <p>Renovação automática de {formatBRL(plans[plan].price)} a cada {plans[plan].period}. Cancele quando quiser em Minha conta.</p>}
-    </fieldset>
-    <Verification key={attempt} onToken={setVerification} />
-    {error && <p role="alert" className="text-danger">{error}</p>}
-    <Button type="submit" size="lg" variant={front ? "default" : "pro"} loading={busy}
-      disabled={!verification || (method === "NEW_CARD" && !tokenize)}>
-      <span aria-live="polite">{busy ? "Processando…" : !verification ? "Aguardando verificação…"
-        : (method === "PIX" ? "Gerar Pix" : method === "SAVED_CARD" ? "Assinar" : "Pagar com cartão") +
-          (installments > 1 ? " em " + installments + "x" : " · " + formatBRL(price))}</span>
-    </Button>
-    {decline && <Button variant="link" disabled={busy} onClick={() => navigate(decline.url, { replace: true, state: decline.url === "/oferta-especial" ? state : undefined })}>{decline.text}</Button>}
-  </form>
+      <PixPayment pix={pix} paid={complete} reset={() => { save(pix.scope, ""); save(pixKey, ""); setPix(undefined) }} />
+    </section>
+  )
+
+  if (automatic && plan) return (
+    <Suspense fallback={<p role="status" className="text-sm text-[#53635e]">Carregando Pix Automático…</p>}>
+      <PixAutoCheckout initial={payer} plan={plan} busy={busy} setBusy={setBusy} back={() => setAutomatic(false)} />
+    </Suspense>
+  )
+
+  const installmentPicker = max > 1 && (
+    <Installments
+      key={price}
+      product={plan ?? "FRONT"}
+      bump={bump}
+      max={max}
+      value={installments}
+      onChange={setInstallments}
+      onTotal={setCardTotal}
+      onMax={setApiMax}
+    />
+  )
+
+  return (
+    <form className="grid min-w-0 gap-4" onSubmit={submit}>
+      <fieldset disabled={busy} className="grid min-w-0 gap-4">
+        {children}
+        {summary}
+        <ContactFields
+          quiz={quiz}
+          initial={payer ?? { name: state?.name, email: state?.email ?? (saas ? read("ib:express-email") : undefined) }}
+        />
+        {saas && bump && (
+          <p className="rounded-xl bg-[#fff3e3] px-3.5 py-2.5 text-xs text-[#784119]">
+            O kit é cobrado só uma vez. Desmarque o kit para usar Pix Automático.
+          </p>
+        )}
+        {plan && (
+          <Button
+            disabled={saas && bump}
+            variant="outline"
+            className="w-full border-[#dce3dd]"
+            onClick={event => {
+              const fields = new FormData(event.currentTarget.form!)
+              setPayer({ name: String(fields.get("name")), email: String(fields.get("email")), taxId: String(fields.get("taxId")) })
+              setVerification("")
+              setAutomatic(true)
+            }}
+          >
+            Pix Automático (renova sozinho)
+          </Button>
+        )}
+        <Tabs value={method} onValueChange={value => { setMethod(value as Method); setInstallments(1); setError("") }}>
+          <TabsList aria-label="Forma de pagamento" className="w-full rounded-[12px] bg-[#edf1ee] p-1">
+            {saved && <TabsTrigger value="SAVED_CARD" className="flex-1">Cartão salvo · 1 clique</TabsTrigger>}
+            {!monthly && <TabsTrigger value="PIX" className="flex-1">Pix</TabsTrigger>}
+            <TabsTrigger value="NEW_CARD" className="flex-1">
+              {monthly ? "Cartão" : guest ? `Cartão (até ${effectiveMax}x)` : "Cartão novo"}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="PIX" className="rounded-xl bg-[#edf1ee]/70 px-4 py-3 text-sm text-[#32433d]">
+            Pague à vista pelo QR Code ou Pix Copia e Cola.{plan && " Pix avulso, sem renovação automática."}
+          </TabsContent>
+          {saved && (
+            <TabsContent value="SAVED_CARD" className="grid gap-3 rounded-xl bg-[#edf1ee]/60 p-4 text-sm text-[#32433d]">
+              <p>Use o mesmo cartão da compra do Lite com 1 clique.</p>
+              {method === "SAVED_CARD" && installmentPicker}
+            </TabsContent>
+          )}
+          <TabsContent value="NEW_CARD" className="grid gap-3">
+            {method === "NEW_CARD" && installmentPicker}
+            <CardForm amount={cardTotal ?? price * 100} ready={ready} />
+          </TabsContent>
+        </Tabs>
+        {plan && method !== "PIX" && (
+          <p className="text-xs leading-relaxed text-[#53635e]">
+            Renovação automática de {formatBRL(plans[plan].price)} a cada {plans[plan].period}. Cancele quando quiser em Minha conta.
+          </p>
+        )}
+      </fieldset>
+      <Verification key={attempt} onToken={setVerification} />
+      {error && (
+        <p role="alert" className="rounded-xl border border-[#e8c6be] bg-[#fef4f2] px-3.5 py-2.5 text-sm text-[#a13e2d]">
+          {error}
+        </p>
+      )}
+      <Button
+        type="submit"
+        size="lg"
+        variant={front ? "default" : "pro"}
+        loading={busy}
+        className="min-h-14 w-full rounded-[11px] text-base"
+        disabled={!verification || (method === "NEW_CARD" && !tokenize)}
+      >
+        <span aria-live="polite">
+          {busy
+            ? "Processando…"
+            : !verification
+              ? "Aguardando verificação…"
+              : (method === "PIX" ? "Gerar Pix" : method === "SAVED_CARD" ? "Assinar" : "Pagar com cartão") +
+                (installments > 1 ? " em " + installments + "x" : " · " + formatBRL(price))}
+        </span>
+      </Button>
+      {decline && (
+        <Button
+          variant="link"
+          disabled={busy}
+          className="text-sm font-medium text-[#53635e] hover:text-[#111827]"
+          onClick={() => navigate(decline.url, { replace: true, state: decline.url === "/oferta-especial" ? state : undefined })}
+        >
+          {decline.text}
+        </Button>
+      )}
+    </form>
+  )
 }

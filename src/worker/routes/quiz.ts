@@ -235,7 +235,7 @@ interface StoredQuizAnswers {
 }
 
 interface StoredComputedPreview {
-  leadEventId: string;
+  leadEventId: string | null;
   preDiagnosis: PreDiagnosis;
 }
 
@@ -477,9 +477,10 @@ function parseStoredPreview(rawJson: string | null): StoredComputedPreview | nul
   if (!rawJson) return null;
   try {
     const parsed = JSON.parse(rawJson) as Partial<StoredComputedPreview>;
-    if (parsed && parsed.preDiagnosis && typeof parsed.leadEventId === "string") {
+    if (parsed && parsed.preDiagnosis) {
       return {
-        leadEventId: parsed.leadEventId,
+        leadEventId:
+          typeof parsed.leadEventId === "string" ? parsed.leadEventId : null,
         preDiagnosis: parsed.preDiagnosis,
       };
     }
@@ -940,9 +941,18 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
       mergedAnswers.email = effectiveEmail;
     }
 
-    const isCompletingNow = validStep === 6 && Boolean(effectiveEmail);
-    const alreadyCompleted = Boolean(existingPreview?.leadEventId);
-    const completed = alreadyCompleted || isCompletingNow;
+    const hasAllFiveAnswers = Boolean(
+      mergedAnswers.propertyRange &&
+        mergedAnswers.annualRevenueRange &&
+        mergedAnswers.rentalProfile &&
+        mergedAnswers.otherIncomeRange &&
+        mergedAnswers.declarationStatus,
+    );
+    const isCompletingStep5 = validStep === 5 && hasAllFiveAnswers;
+    const isCompletingWithEmail = validStep === 6 && Boolean(effectiveEmail);
+    const alreadyCompleted = Boolean(existingPreview?.preDiagnosis);
+    const completed =
+      alreadyCompleted || isCompletingStep5 || isCompletingWithEmail;
 
     let preDiagnosis: PreDiagnosis | null =
       existingPreview?.preDiagnosis ?? null;
@@ -950,7 +960,7 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
       existingPreview?.leadEventId ?? existingStored.leadEventId ?? null;
     let shouldDispatchLeadCapi = false;
 
-    if (completed) {
+    if (completed && hasAllFiveAnswers) {
       const latestIpcaRow = (
         await db
           .select()
@@ -968,9 +978,10 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
     }
 
     // ID da sessão definido antes da gravação: o event_id do Lead é
-    // determinístico `lead_{quizSessionId}` (Doc 06 §1 — deduplicação Pixel ↔ CAPI).
+    // determinístico `lead_{quizSessionId}` (Doc 06 §1 — deduplicação Pixel ↔ CAPI)
+    // e só é emitido quando há captura de e-mail explícita (etapa 6 opcional).
     const sessionId = existingRow?.id ?? crypto.randomUUID();
-    if (completed && !leadEventId) {
+    if (isCompletingWithEmail && !leadEventId) {
       leadEventId = `lead_${sessionId}`;
       shouldDispatchLeadCapi = true;
     }
@@ -991,13 +1002,12 @@ export function createQuizRoutes(deps: QuizRouteDeps = {}) {
       properties: rep.provisioningProperties,
     };
 
-    const nextComputedPreviewJson =
-      preDiagnosis && leadEventId
-        ? JSON.stringify({
-            leadEventId,
-            preDiagnosis,
-          } satisfies StoredComputedPreview)
-        : existingRow?.computedPreviewJson ?? null;
+    const nextComputedPreviewJson = preDiagnosis
+      ? JSON.stringify({
+          leadEventId: leadEventId ?? null,
+          preDiagnosis,
+        } satisfies StoredComputedPreview)
+      : existingRow?.computedPreviewJson ?? null;
 
     // First-touch attribution: só grava UTMs/fbp/fbc/gclid se ainda não houver valor salvo.
     const resolvedFbp =

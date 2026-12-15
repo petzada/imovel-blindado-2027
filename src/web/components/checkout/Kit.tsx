@@ -1,26 +1,60 @@
+import { Check } from "lucide-react"
+
 export function Kit({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
-  return <section className="grid gap-4 rounded-panel border-2 border-pro bg-pro-soft p-4">
-    <div className="flex items-start gap-4">
-      <svg viewBox="0 0 84 104" aria-hidden="true" className="w-16 shrink-0 text-primary sm:w-20">
-        <rect x="14" y="3" width="66" height="92" rx="5" className="fill-card stroke-pro" />
-        <rect x="4" y="9" width="66" height="92" rx="5" fill="currentColor" />
-        <path d="M12 9v92M23 68h35M23 76h27M23 84h19" className="stroke-pro-soft" strokeWidth="2" />
-        <path d="M24 40l16-14 16 14v16H24z" fill="none" className="stroke-card" strokeWidth="3" />
-        <path d="M33 44l5 5 10-12" className="stroke-success-soft" strokeWidth="3" fill="none" />
-      </svg>
-      <div>
-        <p className="text-sm font-semibold text-pro">Opcional · Pagamento único</p>
-        <h2 className="text-lg font-bold">Kit Blindagem Carnê-Leão e Contratos</h2>
-        <ul id="kit-items" className="mt-2 list-disc space-y-1 pl-4 text-sm">
-          <li>Checklist de deduções e comprovantes</li>
-          <li>Guia visual dos extratos Airbnb e Booking</li>
-          <li>Cláusulas comentadas para locações acima de 90 dias</li>
-        </ul>
+  return (
+    <section
+      className={`grid gap-3.5 rounded-[16px] border-2 p-4 transition-colors ${
+        checked
+          ? "border-[#0D6B53] bg-[#f3faf5]"
+          : "border-[#e5c99d] bg-[#fffbf4]"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <p className={`text-xs font-semibold tracking-wider uppercase ${checked ? "text-[#0D6B53]" : "text-[#935218]"}`}>
+            Opcional · Pagamento único
+          </p>
+          <h2 className="text-base font-semibold text-[#111827]">
+            Kit Blindagem Carnê-Leão e Contratos
+          </h2>
+        </div>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${checked ? "bg-[#e7f2eb] text-[#0F5132]" : "bg-[#fff3e3] text-[#935218]"}`}>
+          + R$ 47,00
+        </span>
       </div>
-    </div>
-    <label className="flex cursor-pointer flex-wrap items-center gap-3 rounded-control border border-pro bg-card p-3 font-semibold">
-      <input aria-describedby="kit-items" className="size-6 accent-accent" type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />
-      Sim, quero adicionar <strong className="ml-auto text-pro">+ R$ 47,00</strong>
-    </label>
-  </section>
+
+      <ul id="kit-items" className="grid gap-1.5 text-sm text-[#32433d]">
+        {[
+          "Checklist de deduções e comprovantes",
+          "Guia visual dos extratos Airbnb e Booking",
+          "Cláusulas comentadas para locações acima de 90 dias",
+        ].map((item) => (
+          <li key={item} className="flex items-start gap-2">
+            <Check className={`mt-0.5 size-4 shrink-0 ${checked ? "text-[#0D6B53]" : "text-[#935218]"}`} aria-hidden="true" />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+
+      <label
+        className={`flex min-h-12 cursor-pointer flex-wrap items-center justify-between gap-3 rounded-[11px] border px-3.5 py-2.5 text-sm font-semibold transition-colors ${
+          checked
+            ? "border-[#0D6B53] bg-white text-[#0F5132]"
+            : "border-[#e5c99d] bg-white text-[#111827] hover:border-[#935218]"
+        }`}
+      >
+        <span className="flex items-center gap-2.5">
+          <input
+            aria-describedby="kit-items"
+            className="size-5 rounded accent-[#0D6B53]"
+            type="checkbox"
+            checked={checked}
+            onChange={(e) => onChange(e.target.checked)}
+          />
+          <span>Sim, quero adicionar o kit</span>
+        </span>
+        <strong className={checked ? "text-[#0D6B53]" : "text-[#935218]"}>+ R$ 47,00</strong>
+      </label>
+    </section>
+  )
 }
